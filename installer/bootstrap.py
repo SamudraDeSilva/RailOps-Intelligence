@@ -1,5 +1,5 @@
 """One-click distribution bootstrap. No third-party imports required before dependency installation."""
-import os, sys, subprocess, shutil, zipfile, tempfile, hashlib, threading, queue, time, platform
+import os, sys, subprocess, shutil, zipfile, tempfile, hashlib, threading, queue, time, platform, socket
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -8,6 +8,8 @@ HERE=Path(__file__).resolve().parent
 if sys.platform=='darwin': STORE=Path.home()/'Library'/'Application Support'/'RailOps Intelligence'
 elif os.name=='nt': STORE=Path(os.environ['LOCALAPPDATA'])/'RailOps Intelligence'
 else: STORE=Path.home()/'.local/share/RailOps Intelligence'
+BASE_STORE=STORE
+STORE=BASE_STORE/'v1.0.1'
 RUNTIME=STORE/'runtime';VENV=STORE/('py'+str(sys.version_info.major)+str(sys.version_info.minor)+'-'+platform.machine().lower())
 PYTHON=VENV/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
@@ -71,6 +73,10 @@ def run_logged(args,log,phase,cwd=None):
         raise RuntimeError(f'{phase} failed (exit {e.returncode}). Open installation.log for the actual package error. No operational data has been changed.') from None
 
 def prepare(payload, status, log):
+    with socket.socket() as check:
+        check.settimeout(0.5)
+        if check.connect_ex(('127.0.0.1',8011)) == 0:
+            raise RuntimeError('Port 8011 is in use. Close the other local service before opening this preview.')
     checksum=hashlib.sha256(payload.read_bytes()).hexdigest()
     expected=(payload.parent/'payload.sha256').read_text().strip()
     if checksum!=expected:raise RuntimeError('Application package integrity verification failed. Download the original package again.')
@@ -105,11 +111,11 @@ def main():
     root=tk.Tk();root.title('RailOps Intelligence');root.geometry('540x205');root.resizable(False,False)
     f=ttk.Frame(root,padding=24);f.pack(fill='both',expand=True)
     ttk.Label(f,text='RailOps Intelligence',font=('Helvetica',23,'bold')).pack(anchor='w')
-    ttk.Label(f,text='One Click Desktop Edition • v1.0.0 Rail Edition').pack(anchor='w')
+    ttk.Label(f,text='One Click Desktop Edition • v1.0.1 Rail Edition').pack(anchor='w')
     text=tk.StringVar(value='Checking installation…');ttk.Label(f,textvariable=text,wraplength=490).pack(anchor='w',pady=18)
     bar=ttk.Progressbar(f,mode='indeterminate');bar.pack(fill='x');bar.start(15)
     q=queue.Queue();lock=None
-    try:lock=acquire_lock(STORE/'desktop.lock')
+    try:lock=acquire_lock(BASE_STORE/'desktop.lock')
     except RuntimeError as e:messagebox.showinfo('Already open',str(e),parent=root);root.destroy();return
     def work():
         try:
@@ -126,14 +132,11 @@ def main():
                     logpath=STORE/'installation.log'; detail=''
                     try:detail='\n\n'+'\n'.join(logpath.read_text(encoding='utf-8',errors='replace').splitlines()[-12:])[-1800:]
                     except OSError:pass
-                    try:
-                        desktop=Path.home()/'Desktop'
-                        if desktop.is_dir():shutil.copyfile(logpath,desktop/'RailOps-installation.log')
-                    except OSError:pass
                     messagebox.showerror('Installation stopped',v+detail+'\n\nPrivate log: '+str(logpath),parent=root);root.destroy();return
                 elif k=='ready':
                     root.withdraw();bar.stop()
-                    p=subprocess.Popen([str(PYTHON),str(RUNTIME/'desktop_oneclick.py')],cwd=RUNTIME)
+                    gui=PYTHON.with_name('pythonw.exe') if os.name=='nt' else PYTHON
+                    p=subprocess.Popen([str(gui if gui.is_file() else PYTHON),str(RUNTIME/'desktop_oneclick.py')],cwd=RUNTIME,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0)
                     def wait():
                         if p.poll() is None:root.after(500,wait)
                         else:

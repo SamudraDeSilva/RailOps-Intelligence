@@ -2,7 +2,7 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-![Version](https://img.shields.io/badge/version-1.0.0-087e72)
+![Version](https://img.shields.io/badge/version-1.0.1-087e72)
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13-3776AB)
 ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688)
 ![Database](https://img.shields.io/badge/database-SQLite-003B57)
@@ -12,7 +12,7 @@
 **A railway-focused operational intelligence and workforce analytics platform**
 
 `Python` · `FastAPI` · `JavaScript` · `SQLite` · `Playwright`  
-**v1.0.0 - Initial locally hosted web application edition**
+**v1.0.1 - Coordinated launcher and collector startup**
 
 ## Overview
 
@@ -20,7 +20,14 @@ RailOps Intelligence brings workforce reporting, operational change management, 
 
 The platform combines structured data entry, CSV import and optional authorised message collection with deterministic analytical rules, effective-dated staffing requirements, controlled access and auditable operational records. Its desktop launcher manages the local application lifecycle; the application itself runs as a web service on the user's computer.
 
-Version 1.0.0 establishes the railway-specific application foundation. It is a development preview, not a production-certified or cloud-hosted SaaS release.
+Version 1.0.1 builds on the v1.0.0 railway-specific application foundation. It is a development preview, not a production-certified or cloud-hosted SaaS release.
+
+## What's new in v1.0.1
+
+- Coordinated startup and shutdown of the local web server and the configured collector. Monitoring remains controlled by the web administrator.
+- Windows GUI launch helpers and neutral application icon; dedicated collector pairing and session handling.
+- Version-aligned API, diagnostics and release history.
+- Retrospective packaging: isolated v1.0.1 installation, refreshed documentation and checksum-verified payloads. No automatic migration from v1.0.0.
 
 ## Contents
 
@@ -40,7 +47,7 @@ Version 1.0.0 establishes the railway-specific application foundation. It is a d
 
 ## Release at a glance
 
-| Dimension | v1.0.0 scope |
+| Dimension | v1.0.1 scope |
 | --- | --- |
 | Workspace modules | 11 exposed application modules |
 | Staffing categories | T002/T003, PWT, SPL and PL |
@@ -112,7 +119,7 @@ flowchart TD
     J --> C
 ```
 
-The diagram represents the v1.0.0 local deployment design, not a live cloud topology. The optional collector runs separately from the core server. The web application and desktop launcher maintain separate account systems. PostgreSQL configuration support exists in the codebase, but remote database connectivity and migration have not been verified for this release.
+The diagram represents the v1.0.1 local deployment design, not a live cloud topology. The optional collector runs separately from the core server. The web application and desktop launcher maintain separate account systems. PostgreSQL configuration support exists in the codebase, but remote database connectivity and migration have not been verified for this release.
 
 ## Technology stack
 
@@ -142,8 +149,8 @@ See [`requirements.txt`](requirements.txt), [`requirements-collector.txt`](requi
 
 ### Windows installation
 
-1. Open the repository's **Releases** section and locate `v1.0.0`.
-2. Download `RailOps_Intelligence_v1.0.0_Setup.cmd`.
+1. Open the repository's **Releases** section and locate `v1.0.1`.
+2. Download `RailOps_Intelligence_v1.0.1_Setup_Windows.cmd`.
 3. Install Python from python.org with Tcl/Tk, pip and the Python launcher. Microsoft Store Python is not supported by this installer.
 4. Run the downloaded setup file from a trusted location. The bootstrap verifies the payload, creates a private Python environment and installs core dependencies.
 5. Complete the first-run configuration below.
@@ -153,13 +160,13 @@ If setup fails, read the displayed error and the private `installation.log`. To 
 Default application directory:
 
 ```text
-%LOCALAPPDATA%\RailOps Intelligence
+%LOCALAPPDATA%\RailOps Intelligence\v1.0.1
 ```
 
 ### macOS installation
 
-1. Open the repository's **Releases** section and locate `v1.0.0`.
-2. Download `RailOps_Intelligence_v1.0.0_Setup_macOS.zip` and extract it using Finder's Archive Utility.
+1. Open the repository's **Releases** section and locate `v1.0.1`.
+2. Download `RailOps_Intelligence_v1.0.1_Setup_macOS.zip` and extract it using Finder's Archive Utility.
 3. Install Python 3.12 for macOS from python.org, including Tk support. The bundle also accepts compatible 3.11 and 3.13 installations.
 4. Open `RailOps Intelligence.app` from the extracted folder. The application creates its own runtime and Python environment; internet access is required on first launch.
 5. Complete the first-run configuration below.
@@ -179,7 +186,7 @@ For diagnostics, the same launcher can be run from the terminal:
 Default application directory:
 
 ```text
-~/Library/Application Support/RailOps Intelligence
+~/Library/Application Support/RailOps Intelligence/v1.0.1
 ```
 
 ### First-run configuration (both platforms)
@@ -191,7 +198,7 @@ Default application directory:
 5. Sign in using the web administrator credentials. Configure groups and staffing plans in Settings, then create any required web users in Access Centre.
 6. Enter or import authorised data. Install the optional collector only if needed.
 
-Each neutral installer starts a separate workspace from earlier branded installations. Do not assume that existing data or credentials are migrated automatically. Back up existing workspaces before any migration. Do not run multiple local servers on port 8011 simultaneously.
+The v1.0.1 preview installer uses a separate version-specific workspace, including separate macOS pairing credentials, from v1.0.0 and earlier branded installations. Do not assume that existing data or credentials are migrated automatically. Back up existing workspaces before any migration. Do not run multiple local servers on port 8011 simultaneously.
 
 ## Data collection and configuration
 
@@ -226,6 +233,8 @@ RailOps-Intelligence/
 │   └── bootstrap.py             One-click installation bootstrap
 ├── database_setup.py            Database configuration utility
 ├── desktop_accounts.py          Local launcher accounts
+├── collector_start.py           Local pairing validation
+├── desktop_platform.py          Platform launch and icon helpers
 ├── desktop_oneclick.py          Cross-platform application lifecycle
 ├── launcher.pyw                 Windows launcher source
 ├── launcher_secrets.py          Credential management logic
@@ -261,7 +270,7 @@ Invoke-RestMethod http://127.0.0.1:8011/api/health
 curl -f http://127.0.0.1:8011/api/health
 ```
 
-The response should identify RailOps Intelligence, build `railops-1.0.0` and status `ok`. The development API documentation is available at `http://127.0.0.1:8011/api/docs` when the server is running in development mode.
+The response should identify RailOps Intelligence, build `railops-1.0.1` and status `ok`. The development API documentation is available at `http://127.0.0.1:8011/api/docs` when the server is running in development mode.
 
 Use a separate empty test workspace to check administrator login, group creation, a synthetic attendance report, a staffing plan, competing report selection, report generation and logout. Verify missing metrics remain unknown, explicit zero values remain zero and role shortages reconcile correctly. Do not use live operational records for public demonstrations.
 
@@ -285,18 +294,18 @@ This snapshot does not include a standalone regression test suite or benchmark r
 
 ## Development history and roadmap
 
-The local application builds on an earlier operational analytics foundation. This repository consolidates archived releases into a dedicated version-controlled distribution. v1.0.0 is a retrospectively prepared neutral-branded snapshot; packaging and publication dates may differ from the original development dates. Keep original records of development and disclose subsequent packaging changes when citing historical work.
+The local application builds on an earlier operational analytics foundation. This repository consolidates archived releases into a dedicated version-controlled distribution. v1.0.1 is a retrospectively prepared neutral-branded snapshot; packaging and publication dates may differ from the original development dates. Keep original records of development and disclose subsequent packaging changes when citing historical work.
 
-| Milestone | Development direction | Status in v1.0.0 |
+| Milestone | Development direction | Status in v1.0.1 |
 | --- | --- | --- |
 | Local application foundation | Launcher, web interface, analytics, access controls | Included |
-| Startup and collector improvements | Automated lifecycle and compatibility diagnostics | Subsequent development |
+| Startup and collector improvements | Coordinated lifecycle; further compatibility diagnostics remain subsequent | Included in part |
 | Interface and executive reporting | Branding, presentation and reporting refinements | Subsequent development |
 | Staffing workflow refinements | Stronger exception handling and reconciliation | Subsequent development |
 | Reliability and recovery | Backup, recovery and operational hardening | Subsequent development |
 | Cloud architecture | Hosted deployment, managed database and API integration | Outside this release |
 
-See [CHANGELOG.md](CHANGELOG.md) for release-specific history. Roadmap items are not claims of completion in v1.0.0.
+See [CHANGELOG.md](CHANGELOG.md) for release-specific history. Roadmap items are not claims of completion in v1.0.1.
 
 ## Responsible use and limitations
 
@@ -310,7 +319,7 @@ This is a development preview for a local single-organisation workspace. It has 
 
 Please use [CITATION.cff](CITATION.cff) to cite this software. Suggested citation:
 
-> De Silva, S. (2026). RailOps Intelligence (Version 1.0.0) [Computer software].
+> De Silva, S. (2026). RailOps Intelligence (Version 1.0.1) [Computer software].
 
 Developer attribution: Samudra De Silva. AI assistance was used in software development and documentation. Attribution is not a statement of sole copyright ownership or independent external validation.
 

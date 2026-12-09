@@ -1,11 +1,13 @@
 """Single-icon desktop entry point. All app data lives in the private OS user store."""
-import os, sys, subprocess, sqlite3, shutil, tempfile, socket, time, json, threading, queue, webbrowser, urllib.request
+import os, sys, subprocess, uuid, sqlite3, shutil, tempfile, socket, time, json, threading, queue, webbrowser, urllib.request
 from pathlib import Path
 from contextlib import closing
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog, filedialog
 from dotenv import dotenv_values
 from desktop_accounts import LauncherAccounts, CONTROLS
+from desktop_platform import brand_window, python_console, python_gui, NO_WINDOW
+from collector_start import collector_config, verify_pairing
 ROOT=Path(__file__).resolve().parent
 STORE=ROOT.parent
 URL='http://127.0.0.1:8011'
@@ -23,15 +25,15 @@ def port_busy():
 
 class Desktop:
     def __init__(self,root):
-        self.root=root;self.server=None;self.admin=None;self.events=queue.Queue();self.starting=False;self.closed=False;self.role=None;self.failures=0;self.ready=False;self.setup_ok=False;self.installing=False
+        self.root=root;self.server=None;self.collector=None;self.stop_path=None;self.collector_note="";self.admin=None;self.events=queue.Queue();self.starting=False;self.closed=False;self.role=None;self.failures=0;self.ready=False;self.setup_ok=False;self.installing=False
         self.accounts=LauncherAccounts(STORE/'launcher-accounts.json')
-        root.title('RailOps Intelligence | One Click');root.geometry('600x620');root.resizable(False,False)
+        brand_window(root);root.title('RailOps Intelligence | One Click');root.geometry('600x620');root.resizable(False,False)
         self.frame=ttk.Frame(root,padding=25);self.frame.pack(fill='both',expand=True)
         self.status=tk.StringVar(value='Not started');self.status_label=None
         root.protocol('WM_DELETE_WINDOW',self.close);root.after(100,self.pump);root.after(200,self.setup)
     def _header(self,caption):
         for w in self.frame.winfo_children():w.destroy()
-        ttk.Label(self.frame,text='RAILWAY OPERATIONS',foreground='#087e72',font=('Helvetica',11,'bold')).pack(anchor='w')
+        ttk.Label(self.frame,text='RailOps',foreground='#087e72',font=('Helvetica',11,'bold')).pack(anchor='w')
         ttk.Label(self.frame,text='RailOps Intelligence',font=('Helvetica',23,'bold')).pack(anchor='w',pady=(6,0))
         ttk.Label(self.frame,text=caption).pack(anchor='w',pady=(0,18))
     def _password(self,role):
@@ -51,7 +53,7 @@ class Desktop:
             self.login_screen()
         except Exception as e:messagebox.showerror('Launcher setup stopped',str(e),parent=self.root);self.close()
     def login_screen(self):
-        self.role=None;self._header('Desktop launcher sign-in • v1.0.0 Rail Edition')
+        self.role=None;self._header('Desktop launcher sign-in • v1.0.1 Desktop Edition')
         ttk.Label(self.frame,text='Launcher account (separate from your web login)').pack(anchor='w')
         name=tk.StringVar(value='user');ttk.Combobox(self.frame,state='readonly',textvariable=name,values=self.accounts.names()).pack(fill='x',pady=(2,12))
         ttk.Label(self.frame,text='Launcher password').pack(anchor='w');pw=ttk.Entry(self.frame,show='*');pw.pack(fill='x',pady=(2,12));pw.focus_set()
@@ -77,7 +79,7 @@ class Desktop:
         if not password:return
         if (ROOT/'.env').exists():raise RuntimeError('Existing database configuration found. Initial setup refuses to overwrite it.')
         env=environment();env['OI_DATABASE_MODE']='sqlite'
-        result=subprocess.run([sys.executable,'-m','backend.rail_setup'],cwd=ROOT,env=env,input=json.dumps({'username':name,'password':password}),text=True,capture_output=True)
+        result=subprocess.run([python_console(),'-m','backend.rail_setup'],cwd=ROOT,env=env,input=json.dumps({'username':name,'password':password}),text=True,capture_output=True,creationflags=NO_WINDOW)
         if result.returncode:raise RuntimeError('Web account creation failed. Existing data not overwritten. '+result.stderr.splitlines()[-1][:250])
         data=json.loads(result.stdout.strip().splitlines()[-1]);(STORE/'rail-workspace-ready').write_text('ready')
         self.setup_ok=True
@@ -95,7 +97,7 @@ class Desktop:
             if not self.setup_ok:ttk.Button(self.frame,text='Set up workspace',command=self.retry_setup).pack(fill='x',pady=2)
         ttk.Button(self.frame,text='Sign out of launcher',command=self.logout).pack(fill='x',pady=(8,2))
         ttk.Button(self.frame,text='Quit launcher',command=self.close).pack(fill='x',pady=2)
-        ttk.Label(self.frame,text='Web accounts and permissions are independent. Keep launcher open while using the local server.',wraplength=530).pack(anchor='w',pady=(6,0))
+        ttk.Label(self.frame,text='Web accounts and permissions are independent. Start launches the server and the configured collector. Monitoring must be enabled in the web application.',wraplength=530).pack(anchor='w',pady=(6,0))
     def retry_setup(self):
         if self.role!='admin':return
         try:self.prepare_workspace();self.panel()
@@ -146,20 +148,52 @@ class Desktop:
         def work():
             try:
                 with open(STORE/'server.log','w',encoding='utf-8') as log:
-                    self.server=subprocess.Popen([sys.executable,'-m','uvicorn','backend.main:app','--host','127.0.0.1','--port','8011'],cwd=ROOT,env=environment(),stdout=log,stderr=subprocess.STDOUT)
+                    self.server=subprocess.Popen([python_console(),'-m','uvicorn','backend.main:app','--host','127.0.0.1','--port','8011'],cwd=ROOT,env=environment(),stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
                     deadline=time.monotonic()+180
                     while time.monotonic()<deadline:
                         if self.closed:return
                         if self.server.poll() is not None:raise RuntimeError('Backend exited. See private server.log.')
                         try:
                             with urllib.request.urlopen(URL+'/api/health',timeout=1) as r: result=json.load(r)
-                            if result.get('application')=='RailOps Intelligence' and result.get('status')=='ok':self.events.put(('ready',''));return
+                            if result.get('application')=='RailOps Intelligence' and result.get('status')=='ok':
+                                note=self.start_collector()
+                                self.events.put(('ready',note));return
                         except Exception:pass
                         time.sleep(.5)
                     raise RuntimeError('Startup timed out. See private server.log.')
             except Exception as e:self.stop_server();self.events.put(('error',str(e)))
         threading.Thread(target=work,daemon=True).start()
+    def start_collector(self):
+        # Start only the authorised local companion, never change the web monitoring permission.
+        try:
+            config=collector_config(STORE)
+            if not config:return 'Web ready | WhatsApp not paired; ask launcher administrator.'
+            token,date_order=config
+            commands=verify_pairing(URL,token)
+            probe=subprocess.run([python_console(),'-c','import playwright, httpx'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=NO_WINDOW,timeout=15)
+            if probe.returncode:return 'Web ready | Collector dependencies missing; ask administrator.'
+            self.stop_path=STORE/('stop-collector-'+uuid.uuid4().hex+'.flag')
+            env=environment();env.update(OI_WEB_URL=URL,OI_BRIDGE_TOKEN=token,OI_COLLECTOR_STOP_FILE=str(self.stop_path),OI_SESSION_DIR=str(STORE/'whatsapp_session'),OI_BROWSER_HEADLESS='false',OI_WHATSAPP_DATE_ORDER=date_order)
+            with open(STORE/'collector.log','w',encoding='utf-8') as log:
+                self.collector=subprocess.Popen([python_console(),'-m','collector.agent'],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
+            return 'Web ready | Collector starting' if commands['running'] else 'Web ready | Collector waiting for web administrator to enable monitoring.'
+        except Exception:
+            return 'Web ready | Collector unavailable; ask administrator to check pairing and setup.'
+    def stop_collector(self):
+        p=self.collector
+        try:
+            if p and p.poll() is None:
+                if self.stop_path:self.stop_path.write_text('stop',encoding='utf-8')
+                try:p.wait(timeout=35)
+                except subprocess.TimeoutExpired:
+                    p.terminate()
+                    try:p.wait(timeout=5)
+                    except subprocess.TimeoutExpired:p.kill();p.wait(timeout=5)
+        finally:
+            if self.stop_path:self.stop_path.unlink(missing_ok=True)
+            self.collector=None;self.stop_path=None
     def stop_server(self):
+        self.stop_collector()
         p=self.server
         if p and p.poll() is None:
             p.terminate()
@@ -187,7 +221,7 @@ class Desktop:
         if not messagebox.askokcancel('Administrator tools','This stops the workspace and opens the administrator Control Centre. Close it when finished.',parent=self.root):return
         self.stop_server();self.status.set('Administrator Control Centre is open.')
         script='launcher.pyw' if os.name=='nt' else 'macos_launcher.py'
-        self.admin=subprocess.Popen([sys.executable,str(ROOT/script)],cwd=ROOT,env=environment());self.root.after(500,self.wait_admin)
+        self.admin=subprocess.Popen([python_gui(),str(ROOT/script)],cwd=ROOT,env=environment(),creationflags=NO_WINDOW);self.root.after(500,self.wait_admin)
     def install_collector(self):
         if self.role!='admin' or self.installing or self.starting or self.server or (self.admin and self.admin.poll() is None):return
         if not messagebox.askokcancel('Optional collector','Install optional collector Python packages and Chromium? Internet access is required. This does not change web accounts or permissions.',parent=self.root):return
@@ -195,7 +229,7 @@ class Desktop:
         def work():
             try:
                 with open(STORE/'collector-installation.log','w',encoding='utf-8') as log:
-                    for cmd in ([sys.executable,'-m','pip','install','--prefer-binary','-r','requirements-collector.txt'],[sys.executable,'-m','playwright','install','chromium']):subprocess.run(cmd,check=True,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+                    for cmd in ([python_console(),'-m','pip','install','--prefer-binary','-r','requirements-collector.txt'],[python_console(),'-m','playwright','install','chromium']):subprocess.run(cmd,check=True,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
                 self.events.put(('collector','Optional collector installation completed.'))
             except Exception:self.events.put(('collector','Collector installation failed. See collector-installation.log; core application is unaffected.'))
         threading.Thread(target=work,daemon=True).start()
@@ -203,11 +237,15 @@ class Desktop:
         try:
             while True:
                 kind,msg=self.events.get_nowait()
-                if kind=='ready':self.starting=False;self.ready=True;self.status.set('Workspace ready')
+                if kind=='ready':self.starting=False;self.ready=True;self.status.set(msg or 'Workspace ready')
                 elif kind=='error':self.starting=False;self.ready=False;self.status.set('Startup failed.');messagebox.showerror('Startup failed',msg if self.role=='admin' else 'Contact your launcher administrator.',parent=self.root)
                 elif kind=='check' and self.allowed('check'):messagebox.showinfo('Connection check',msg,parent=self.root)
                 elif kind=='collector':self.installing=False;self.status.set(msg)
         except queue.Empty:pass
+        if not self.starting and self.ready and self.server and self.server.poll() is not None:
+            self.stop_server();self.status.set('Web server stopped unexpectedly.')
+        if not self.starting and self.collector and self.collector.poll() is not None:
+            self.stop_collector();self.status.set('Web ready | Collector stopped; restart or ask administrator.')
         if not self.closed:self.root.after(100,self.pump)
     def wait_admin(self):
         if self.admin and self.admin.poll() is None:self.root.after(500,self.wait_admin)

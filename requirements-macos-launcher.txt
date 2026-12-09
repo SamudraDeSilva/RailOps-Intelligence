@@ -1,0 +1,2 @@
+# macOS Keychain integration; avoids storing collector pairing keys in plaintext.
+keyring>=25.0,<27.0

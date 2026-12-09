@@ -1,0 +1,223 @@
+"""Single-icon desktop entry point. All app data lives in the private OS user store."""
+import os, sys, subprocess, sqlite3, shutil, tempfile, socket, time, json, threading, queue, webbrowser, urllib.request
+from pathlib import Path
+from contextlib import closing
+import tkinter as tk
+from tkinter import ttk, messagebox, simpledialog, filedialog
+from dotenv import dotenv_values
+from desktop_accounts import LauncherAccounts, CONTROLS
+ROOT=Path(__file__).resolve().parent
+STORE=ROOT.parent
+URL='http://127.0.0.1:8011'
+
+def environment():
+    env=os.environ.copy()
+    for key in ('DATABASE_URL','OI_DATABASE_MODE','OI_DATA_DIR','OI_REPORT_DIR','OI_EMPLOYEE_FILE_DIR','OI_CERTIFICATE_DIR','PYTHONPATH','OI_BRIDGE_TOKEN'):
+        env.pop(key,None)
+    env.update(OI_AI_PROVIDER='disabled',OI_DESKTOP_SAVED_DATABASE='1', APP_ENV='development', ALLOWED_HOSTS='127.0.0.1,localhost',PYTHONUNBUFFERED='1')
+    return env
+
+def port_busy():
+    with socket.socket() as s:
+        s.settimeout(.3); return s.connect_ex(('127.0.0.1',8011))==0
+
+class Desktop:
+    def __init__(self,root):
+        self.root=root;self.server=None;self.admin=None;self.events=queue.Queue();self.starting=False;self.closed=False;self.role=None;self.failures=0;self.ready=False;self.setup_ok=False;self.installing=False
+        self.accounts=LauncherAccounts(STORE/'launcher-accounts.json')
+        root.title('RailOps Intelligence | One Click');root.geometry('600x620');root.resizable(False,False)
+        self.frame=ttk.Frame(root,padding=25);self.frame.pack(fill='both',expand=True)
+        self.status=tk.StringVar(value='Not started');self.status_label=None
+        root.protocol('WM_DELETE_WINDOW',self.close);root.after(100,self.pump);root.after(200,self.setup)
+    def _header(self,caption):
+        for w in self.frame.winfo_children():w.destroy()
+        ttk.Label(self.frame,text='RAILWAY OPERATIONS',foreground='#087e72',font=('Helvetica',11,'bold')).pack(anchor='w')
+        ttk.Label(self.frame,text='RailOps Intelligence',font=('Helvetica',23,'bold')).pack(anchor='w',pady=(6,0))
+        ttk.Label(self.frame,text=caption).pack(anchor='w',pady=(0,18))
+    def _password(self,role):
+        a=simpledialog.askstring('Launcher account','Choose '+role+' launcher password (12–256 characters):',show='*',parent=self.root)
+        if a is None:return None
+        b=simpledialog.askstring('Confirm password','Re-enter the password:',show='*',parent=self.root)
+        if a!=b or not 12<=len(a)<=256:raise ValueError('Passwords must match and contain 12–256 characters.')
+        return a
+    def setup(self):
+        try:
+            if not self.accounts.exists():
+                self._header('First-time launcher account setup')
+                messagebox.showinfo('Independent launcher accounts','Create the initial administrator and standard launcher user. Additional users can be created later. Web accounts are separate.',parent=self.root)
+                a=self._password('administrator');u=self._password('standard user') if a else None
+                if not a or not u:self.close();return
+                self.accounts.create(a,u)
+            self.login_screen()
+        except Exception as e:messagebox.showerror('Launcher setup stopped',str(e),parent=self.root);self.close()
+    def login_screen(self):
+        self.role=None;self._header('Desktop launcher sign-in • v1.0.0 Rail Edition')
+        ttk.Label(self.frame,text='Launcher account (separate from your web login)').pack(anchor='w')
+        name=tk.StringVar(value='user');ttk.Combobox(self.frame,state='readonly',textvariable=name,values=self.accounts.names()).pack(fill='x',pady=(2,12))
+        ttk.Label(self.frame,text='Launcher password').pack(anchor='w');pw=ttk.Entry(self.frame,show='*');pw.pack(fill='x',pady=(2,12));pw.focus_set()
+        def sign_in():
+            try:
+                value=pw.get();pw.delete(0,'end')
+                if not self.accounts.authenticate(name.get(),value):
+                    self.failures+=1;btn.configure(state='disabled');self.root.after(min(self.failures,10)*1000,lambda:btn.configure(state='normal') if btn.winfo_exists() else None);messagebox.showerror('Sign-in refused','Incorrect launcher credentials.',parent=self.root);return
+                self.failures=0;self.role=name.get()
+                self.setup_ok=(STORE/'rail-workspace-ready').is_file()
+                if self.role=='admin' and not self.setup_ok:self.prepare_workspace()
+                self.panel()
+            except Exception as e:messagebox.showerror('Sign-in stopped',str(e),parent=self.root);self.role=None;self.login_screen()
+        btn=ttk.Button(self.frame,text='Sign in to launcher',command=sign_in);btn.pack(fill='x');pw.bind('<Return>',lambda e: sign_in() if str(btn['state'])!='disabled' else None)
+        ttk.Label(self.frame,text='This login only unlocks launcher controls. The web application retains its existing independent login.',wraplength=520).pack(anchor='w',pady=18)
+    def prepare_workspace(self):
+        if self.role!='admin':raise PermissionError('Launcher administrator required.')
+        if (STORE/'rail-workspace-ready').is_file():self.setup_ok=True;return
+        messagebox.showinfo('First web account','Create a separate RailOps web administrator. This does not use or import any other installation.',parent=self.root)
+        name=simpledialog.askstring('Web administrator','Choose web administrator username:',initialvalue='railadmin',parent=self.root)
+        if not name:return
+        password=self._password('web administrator')
+        if not password:return
+        if (ROOT/'.env').exists():raise RuntimeError('Existing database configuration found. Initial setup refuses to overwrite it.')
+        env=environment();env['OI_DATABASE_MODE']='sqlite'
+        result=subprocess.run([sys.executable,'-m','backend.rail_setup'],cwd=ROOT,env=env,input=json.dumps({'username':name,'password':password}),text=True,capture_output=True)
+        if result.returncode:raise RuntimeError('Web account creation failed. Existing data not overwritten. '+result.stderr.splitlines()[-1][:250])
+        data=json.loads(result.stdout.strip().splitlines()[-1]);(STORE/'rail-workspace-ready').write_text('ready')
+        self.setup_ok=True
+        messagebox.showinfo('Web administrator created','Username: '+data['username']+'\nOne-time recovery code (save securely offline):\n'+data['recovery_code'],parent=self.root)
+    def allowed(self,action):return self.role is not None and self.accounts.allowed(self.role,action)
+    def panel(self):
+        self._header('Launcher • '+('Administrator' if self.role=='admin' else 'Standard user'))
+        if self.allowed('status'):ttk.Label(self.frame,textvariable=self.status,wraplength=530).pack(anchor='w',pady=(0,8))
+        actions={'start':self.start_server,'stop':self.stop_requested,'open':self.open_workspace,'check':self.check_connection}
+        for key,fn in actions.items():
+            if self.allowed(key):ttk.Button(self.frame,text=CONTROLS[key],command=fn).pack(fill='x',pady=2)
+        if self.role=='admin':
+            for label,fn in [('Manage launcher accounts & permissions',self.permissions),('Database / WhatsApp control centre',self.admin_tools),('Install / repair optional collector',self.install_collector)]:
+                ttk.Button(self.frame,text=label,command=fn).pack(fill='x',pady=2)
+            if not self.setup_ok:ttk.Button(self.frame,text='Set up workspace',command=self.retry_setup).pack(fill='x',pady=2)
+        ttk.Button(self.frame,text='Sign out of launcher',command=self.logout).pack(fill='x',pady=(8,2))
+        ttk.Button(self.frame,text='Quit launcher',command=self.close).pack(fill='x',pady=2)
+        ttk.Label(self.frame,text='Web accounts and permissions are independent. Keep launcher open while using the local server.',wraplength=530).pack(anchor='w',pady=(6,0))
+    def retry_setup(self):
+        if self.role!='admin':return
+        try:self.prepare_workspace();self.panel()
+        except Exception as e:messagebox.showerror('Workspace setup',str(e),parent=self.root)
+    def permissions(self):
+        if self.role!='admin':return
+        win=tk.Toplevel(self.root);win.title('Launcher account administration');win.transient(self.root);win.grab_set();f=ttk.Frame(win,padding=20);f.pack(fill='both',expand=True)
+        ttk.Label(f,text='Individual launcher accounts (not web accounts)').pack(anchor='w',pady=(0,10))
+        name=tk.StringVar();picker=ttk.Combobox(f,textvariable=name,state='readonly');picker.pack(fill='x')
+        checks={k:tk.BooleanVar() for k in CONTROLS};enabled=tk.BooleanVar()
+        for k,label in CONTROLS.items():ttk.Checkbutton(f,text=label,variable=checks[k]).pack(anchor='w',pady=3)
+        ttk.Checkbutton(f,text='Account enabled',variable=enabled).pack(anchor='w',pady=3)
+        def load(*args):
+            users=self.accounts.users(self.role);current=users.get(name.get())
+            if not current:return
+            for k,v in checks.items():v.set(k in current['permissions'])
+            enabled.set(current['enabled'])
+        def refresh(selected=None):
+            users=self.accounts.users(self.role);picker['values']=list(users);name.set(selected or next(iter(users),''));load()
+        def save():
+            try:
+                self.accounts.update(self.role,name.get(),[k for k,v in checks.items() if v.get()]);self.accounts.set_enabled(self.role,name.get(),enabled.get());messagebox.showinfo('Saved','Launcher permissions saved.',parent=win)
+            except Exception as e:messagebox.showerror('Not saved',str(e),parent=win)
+        def add():
+            try:
+                user=simpledialog.askstring('New launcher user','Username:',parent=win)
+                if not user:return
+                password=self._password('new launcher user')
+                if password:self.accounts.add(self.role,user,password);refresh(user.strip().lower())
+            except Exception as e:messagebox.showerror('Not created',str(e),parent=win)
+        def reset():
+            try:
+                password=self._password('launcher user')
+                if password:self.accounts.reset_user(self.role,name.get(),password);messagebox.showinfo('Saved','Launcher password updated; web account unchanged.',parent=win)
+            except Exception as e:messagebox.showerror('Not saved',str(e),parent=win)
+        picker.bind('<<ComboboxSelected>>',load);refresh()
+        ttk.Button(f,text='Save permissions and status',command=save).pack(fill='x',pady=4)
+        ttk.Button(f,text='Add launcher user',command=add).pack(fill='x',pady=4)
+        ttk.Button(f,text='Reset selected launcher password',command=reset).pack(fill='x',pady=4)
+        ttk.Button(f,text='Close',command=win.destroy).pack(fill='x',pady=4)
+    def start_server(self):
+        if not self.allowed('start') or self.starting or self.installing or self.closed:return
+        if not (STORE/'rail-workspace-ready').is_file():messagebox.showwarning('Workspace not ready','Ask the launcher administrator to complete workspace setup.',parent=self.root);return
+        if self.server and self.server.poll() is None:return
+        if self.admin and self.admin.poll() is None:return
+        if port_busy():messagebox.showwarning('Port occupied','Stop the previous application before starting this workspace.',parent=self.root);return
+        self.starting=True;self.ready=False;self.status.set('Starting application and checking database…')
+        def work():
+            try:
+                with open(STORE/'server.log','w',encoding='utf-8') as log:
+                    self.server=subprocess.Popen([sys.executable,'-m','uvicorn','backend.main:app','--host','127.0.0.1','--port','8011'],cwd=ROOT,env=environment(),stdout=log,stderr=subprocess.STDOUT)
+                    deadline=time.monotonic()+180
+                    while time.monotonic()<deadline:
+                        if self.closed:return
+                        if self.server.poll() is not None:raise RuntimeError('Backend exited. See private server.log.')
+                        try:
+                            with urllib.request.urlopen(URL+'/api/health',timeout=1) as r: result=json.load(r)
+                            if result.get('application')=='RailOps Intelligence' and result.get('status')=='ok':self.events.put(('ready',''));return
+                        except Exception:pass
+                        time.sleep(.5)
+                    raise RuntimeError('Startup timed out. See private server.log.')
+            except Exception as e:self.stop_server();self.events.put(('error',str(e)))
+        threading.Thread(target=work,daemon=True).start()
+    def stop_server(self):
+        p=self.server
+        if p and p.poll() is None:
+            p.terminate()
+            try:p.wait(timeout=8)
+            except subprocess.TimeoutExpired:p.kill();p.wait(timeout=5)
+        self.server=None;self.ready=False
+    def stop_requested(self):
+        if not self.allowed('stop') or self.starting:return
+        self.stop_server();self.status.set('Stopped')
+    def open_workspace(self):
+        if not self.allowed('open'):return
+        if self.ready and self.server and self.server.poll() is None:webbrowser.open(URL)
+        else:messagebox.showinfo('Workspace','Start the application first, or ask your administrator.',parent=self.root)
+    def check_connection(self):
+        if not self.allowed('check'):return
+        def work():
+            try:
+                with urllib.request.urlopen(URL+'/api/health',timeout=3) as r:ok=json.load(r).get('status')=='ok'
+            except Exception:ok=False
+            self.events.put(('check','Application health endpoint responded.' if ok else 'Application health endpoint unavailable.'))
+        threading.Thread(target=work,daemon=True).start()
+    def admin_tools(self):
+        if self.role!='admin' or self.starting or self.installing or (self.admin and self.admin.poll() is None):return
+        if not self.setup_ok:messagebox.showwarning('Workspace setup','Complete workspace setup first.',parent=self.root);return
+        if not messagebox.askokcancel('Administrator tools','This stops the workspace and opens the administrator Control Centre. Close it when finished.',parent=self.root):return
+        self.stop_server();self.status.set('Administrator Control Centre is open.')
+        script='launcher.pyw' if os.name=='nt' else 'macos_launcher.py'
+        self.admin=subprocess.Popen([sys.executable,str(ROOT/script)],cwd=ROOT,env=environment());self.root.after(500,self.wait_admin)
+    def install_collector(self):
+        if self.role!='admin' or self.installing or self.starting or self.server or (self.admin and self.admin.poll() is None):return
+        if not messagebox.askokcancel('Optional collector','Install optional collector Python packages and Chromium? Internet access is required. This does not change web accounts or permissions.',parent=self.root):return
+        self.installing=True;self.status.set('Installing optional collector…')
+        def work():
+            try:
+                with open(STORE/'collector-installation.log','w',encoding='utf-8') as log:
+                    for cmd in ([sys.executable,'-m','pip','install','--prefer-binary','-r','requirements-collector.txt'],[sys.executable,'-m','playwright','install','chromium']):subprocess.run(cmd,check=True,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+                self.events.put(('collector','Optional collector installation completed.'))
+            except Exception:self.events.put(('collector','Collector installation failed. See collector-installation.log; core application is unaffected.'))
+        threading.Thread(target=work,daemon=True).start()
+    def pump(self):
+        try:
+            while True:
+                kind,msg=self.events.get_nowait()
+                if kind=='ready':self.starting=False;self.ready=True;self.status.set('Workspace ready')
+                elif kind=='error':self.starting=False;self.ready=False;self.status.set('Startup failed.');messagebox.showerror('Startup failed',msg if self.role=='admin' else 'Contact your launcher administrator.',parent=self.root)
+                elif kind=='check' and self.allowed('check'):messagebox.showinfo('Connection check',msg,parent=self.root)
+                elif kind=='collector':self.installing=False;self.status.set(msg)
+        except queue.Empty:pass
+        if not self.closed:self.root.after(100,self.pump)
+    def wait_admin(self):
+        if self.admin and self.admin.poll() is None:self.root.after(500,self.wait_admin)
+        else:self.admin=None;self.status.set('Control Centre closed. Start application when ready.')
+    def logout(self):
+        if self.starting or self.installing or (self.admin and self.admin.poll() is None):messagebox.showwarning('Busy','Finish the current operation first.',parent=self.root);return
+        self.login_screen()
+    def close(self):
+        if self.starting or self.installing or (self.admin and self.admin.poll() is None):messagebox.showwarning('Busy','Finish the current operation first.',parent=self.root);return
+        self.closed=True;self.stop_server();self.root.destroy()
+
+if __name__=='__main__':
+    os.umask(0o077);root=tk.Tk();Desktop(root);root.mainloop()

@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use or reference this software in your work, please cite it using the metadata provided below."
+title: "RailOps Intelligence"
+type: software
+authors:
+  - family-names: "De Silva"
+    given-names: "Samudra"
+version: "1.0.0"
+abstract: "A railway-focused operational intelligence web application supporting workforce analytics, operational data processing, reporting and role-based access in a locally hosted workspace."
+keywords:
+  - railway operations
+  - operational intelligence
+  - workforce analytics
+  - data processing
+  - web applications

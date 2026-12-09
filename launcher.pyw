@@ -24,9 +24,10 @@ import webbrowser
 import tkinter as tk
 from tkinter import ttk, scrolledtext, messagebox
 from launcher_secrets import encrypt_token, decrypt_token
+from desktop_platform import brand_window, python_gui, NO_WINDOW
 
 ROOT = Path(__file__).resolve().parent
-STORE = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'OperationalIntelligence'
+STORE = ROOT.parent
 CONFIG = STORE / 'launcher-settings.json'
 DEFAULT_URL = 'http://127.0.0.1:8011'
 
@@ -241,7 +242,7 @@ class Launcher:
             url=_validate_url(self.url.get())
             if is_local(url) and _local_port_occupied(url):
                 messagebox.showwarning('Server running','Stop the existing server before database setup.',parent=self.root); return
-            self.db_wizard=subprocess.Popen([python_executable(),str(ROOT/'database_setup.py')],cwd=str(ROOT))
+            self.db_wizard=subprocess.Popen([python_gui(),str(ROOT/'database_setup.py')],cwd=str(ROOT),creationflags=NO_WINDOW)
         except Exception:
             messagebox.showerror('Setup unavailable','Install the application dependencies, then reopen database setup.',parent=self.root)
 
@@ -304,6 +305,7 @@ class Launcher:
                 return
             self.stop_path = STORE / ('stop-collector-' + uuid.uuid4().hex + '.flag')
             env['OI_COLLECTOR_STOP_FILE'] = str(self.stop_path)
+            env['OI_SESSION_DIR'] = str(STORE / 'whatsapp_session')
             env['OI_WEB_URL'] = url
             env['OI_BRIDGE_TOKEN'] = token  # Child environment only; never in command line/log files.
             env['OI_BROWSER_HEADLESS'] = 'false' if self.browser_mode.get() == 'Visible' else 'true'
@@ -474,6 +476,6 @@ class Launcher:
 
 
 if __name__ == '__main__':
-    app_root = tk.Tk()
+    app_root = tk.Tk(); brand_window(app_root)
     Launcher(app_root)
     app_root.mainloop()

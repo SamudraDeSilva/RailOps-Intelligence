@@ -32,3 +32,34 @@ backups/
 # Operating system metadata
 .DS_Store
 Thumbs.db
+
+# Additional v1.0.1 runtime and distribution exclusions
+*.sqlite*
+*.pem
+*.key
+*.p12
+*.pfx
+logs/
+reports/
+browser_profile/
+playwright_profile/
+storage_state.json
+session/
+sessions/
+credentials.json
+secrets.json
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.exe
+*.app/
+*.zip
+whatsapp_session/
+launcher-settings.json
+macos-launcher-settings.json
+stop-collector-*.flag
+*.tmp
+installation.log
+*.db-journal

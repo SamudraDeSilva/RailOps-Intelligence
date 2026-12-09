@@ -137,4 +137,4 @@ class Wizard:
         self.root.destroy()
 
 if __name__=='__main__':
-    root=tk.Tk(); Wizard(root); root.mainloop()
+    root=tk.Tk(); from desktop_platform import brand_window; brand_window(root); Wizard(root); root.mainloop()

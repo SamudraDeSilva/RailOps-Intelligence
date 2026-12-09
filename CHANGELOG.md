@@ -2,6 +2,22 @@
 
 All notable changes to RailOps Intelligence will be documented in this file.
 
+## [1.0.1] - Coordinated launcher and collector startup
+
+### Added and changed
+
+- Start the configured, authorised collector after local web service readiness; stop it before the server. Monitoring remains subject to the web administrator's configuration.
+- Local pairing verification and version-specific browser session storage.
+- Windows GUI interpreter helpers and neutral desktop/web application icon.
+- Correct current version in API health, diagnostics, browser cache keys and additive release history.
+- Preserve v1.0.0 documentation, licence and attribution; strengthen exclusions for runtime data and secrets.
+
+### Packaging and limitations
+
+- Windows CMD and macOS app bundle contain the matching full application payload and verify its SHA-256 checksum.
+- v1.0.1 uses an isolated local preview workspace; existing v1.0.0 data and accounts are not automatically migrated.
+- Native Windows/macOS execution and live integrations remain unverified. Retrospective packaging is separate from original development dates.
+
 ## [1.0.0] - Initial web application preview
 
 ### Added

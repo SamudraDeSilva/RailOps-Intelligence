@@ -26,11 +26,11 @@ from tkinter import ttk, scrolledtext, messagebox, filedialog
 from macos_keychain import read_pairing_key, save_pairing_key, delete_pairing_key
 
 ROOT = Path(__file__).resolve().parent
-STORE = Path.home() / 'Library' / 'Application Support' / 'OperationalIntelligence'
+STORE = ROOT.parent
 CONFIG = STORE / 'macos-launcher-settings.json'
 DB_PATH = ROOT / 'data' / 'web_pilot.db'
 DEFAULT_URL = 'http://127.0.0.1:8011'
-EDITION = 'v0.6.0-admin-foundation'
+EDITION = 'RailOps specialist edition'
 
 
 def python_executable():
@@ -408,6 +408,7 @@ class MacLauncher:
                 env['OI_WEB_URL'] = url
                 env['OI_BRIDGE_TOKEN'] = token  # Environment only, never command-line arguments or settings JSON.
                 env['OI_COLLECTOR_STOP_FILE'] = str(self.stop_path)
+                env['OI_SESSION_DIR'] = str(STORE / 'whatsapp_session')
                 env['OI_BROWSER_HEADLESS'] = 'false' if browser_mode == 'Visible' else 'true'
                 env['OI_WHATSAPP_DATE_ORDER'] = date_order
                 self.collector = self._launch([python, '-m', 'collector.agent'], env, 'Collector')

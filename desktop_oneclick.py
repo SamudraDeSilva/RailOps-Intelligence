@@ -53,7 +53,7 @@ class Desktop:
             self.login_screen()
         except Exception as e:messagebox.showerror('Launcher setup stopped',str(e),parent=self.root);self.close()
     def login_screen(self):
-        self.role=None;self._header('Desktop launcher sign-in • v1.0.1 Desktop Edition')
+        self.role=None;self._header('Desktop launcher sign-in • v1.0.2 Desktop Edition')
         ttk.Label(self.frame,text='Launcher account (separate from your web login)').pack(anchor='w')
         name=tk.StringVar(value='user');ttk.Combobox(self.frame,state='readonly',textvariable=name,values=self.accounts.names()).pack(fill='x',pady=(2,12))
         ttk.Label(self.frame,text='Launcher password').pack(anchor='w');pw=ttk.Entry(self.frame,show='*');pw.pack(fill='x',pady=(2,12));pw.focus_set()

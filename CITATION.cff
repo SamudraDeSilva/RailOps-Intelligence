@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: "De Silva"
     given-names: "Samudra"
-version: "1.0.1"
+version: "1.0.2"
 abstract: "A railway-focused operational intelligence web application supporting workforce analytics, operational data processing, reporting and role-based access in a locally hosted workspace."
 keywords:
   - railway operations

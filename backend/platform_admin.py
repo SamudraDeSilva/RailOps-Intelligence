@@ -262,7 +262,7 @@ def diagnostics(user=Depends(_admin),db:Session=Depends(db_session)):
         'storage':'local_filesystem','multi_tenant_enabled':False,
         'payments':'not_configured','backup':'not_verified',
         'deployment_environment':os.environ.get('APP_ENV','development'),
-        'release':'1.0.1-rail-edition',
+        'release':'1.0.2-rail-edition',
         'warnings':['Multi-company access is disabled until complete isolation and audit tests pass.',
                     
                     'Local uploaded documents and reports require secure durable hosting and verified backups.']}

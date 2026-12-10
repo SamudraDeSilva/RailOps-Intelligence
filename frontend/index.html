@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1424"><script>try{document.documentElement.dataset.theme=localStorage.getItem("oi_theme")==="light"?"light":"dark"}catch{document.documentElement.dataset.theme="dark"}</script><title>RailOps Intelligence</title><link rel="icon" href="/static/railops.ico" type="image/x-icon"><link rel="stylesheet" href="/static/styles.css?v=1.0.1-rail-edition"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1424"><script src="/static/railops-theme.js?v=1.0.2"></script><title>RailOps Intelligence</title><link rel="icon" href="/static/railops.ico" type="image/x-icon"><link rel="stylesheet" href="/static/styles.css?v=1.0.2-rail-edition"></head>
 <body>
 <div class="app-shell" id="shell" hidden>
   <aside class="sidebar" id="sidebar">
@@ -294,21 +294,25 @@
 
 <div id="login-screen" class="login-screen">
   <div class="login-workspace">
-    <aside class="login-brand-panel" aria-label="About RailOps Intelligence">
-      <div class="login-brand"><span class="login-logo" aria-hidden="true">RO</span><div><strong>RailOps Intelligence</strong><small>RAILWAY OPERATIONS</small></div></div>
-      <div class="login-brand-content"><span class="login-kicker">RAILOPS INTELLIGENCE</span><h2>Clarity across<br>your operations.</h2><p>One connected workspace for workforce management, operational oversight and informed decisions.</p>
-      <div class="login-features"><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18M5 15v-4m5 4V7m5 8V4m5 11V9"/></svg><span>Workforce &amp; operational insights</span></div><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg><span>Safety &amp; accountability</span></div><div><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-12 5h4"/></svg><span>Attendance &amp; exception reporting</span></div></div></div>
-      <small class="login-brand-footer">RailOps Intelligence - internal operations workspace</small>
+    <aside class="login-brand-panel railops-login-hero" aria-label="About RailOps Intelligence">
+      <img class="railops-hero-art" src="/static/railops-login-art.webp?v=1.0.2" alt="RailOps Intelligence. A unified workspace for rail operations, maintenance and asset management. Railway workers in high-visibility clothing beside a maintenance train. Operations, maintenance and insights." width="949" height="941" fetchpriority="high">
     </aside>
+    <section class="railops-login-side">
     <main class="login-card" aria-labelledby="login-heading">
-      <div class="login-topline"><span class="login-kicker">WORKSPACE ACCESS</span><button type="button" id="login-theme-toggle" class="outline small" aria-label="Switch colour theme" aria-pressed="false">Light mode</button></div>
-      <h1 id="login-heading">Welcome back</h1><p class="login-intro">Sign in to RailOps Intelligence using your organisation account.</p>
-      <form id="login-form"><label for="login-user">Username</label><input id="login-user" autocomplete="username" required placeholder="Enter your username" autocapitalize="none" spellcheck="false"><label for="login-password">Password</label><div class="login-password-wrap"><input id="login-password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button type="button" id="login-password-toggle" class="outline small" aria-label="Show password" aria-pressed="false">Show</button></div><button id="login-submit" class="primary full" type="submit">Sign in</button><div id="login-error" class="error" role="alert"></div></form>
+      <div class="login-topline"><button type="button" id="login-theme-toggle" class="outline small" aria-label="Switch colour theme" aria-pressed="false">Dark mode</button></div>
+      <img class="railops-login-logo" src="/static/railops.ico?v=1.0.2" alt="" width="96" height="96">
+      <h1 id="login-heading">RailOps Intelligence</h1><p class="login-intro">Internal operations workspace</p>
+      <form id="login-form">
+        <label for="login-user">Username</label><div class="railops-input-wrap"><span class="railops-input-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg></span><input id="login-user" autocomplete="username" required placeholder="Enter your username" autocapitalize="none" spellcheck="false"></div>
+        <label for="login-password">Password</label><div class="login-password-wrap railops-input-wrap"><span class="railops-input-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 5v3"/></svg></span><input id="login-password" type="password" autocomplete="current-password" required placeholder="Enter your password"><button type="button" id="login-password-toggle" class="outline small" aria-label="Show password" aria-pressed="false">Show</button></div>
+        <button id="login-submit" class="primary full" type="submit">Sign in</button><div id="login-error" class="error" role="alert"></div>
+      </form>
       <div class="login-help"><details><summary>Forgot password?</summary><form id="recovery-form"><p class="small-text">Use your one-time recovery code, or contact your administrator if you no longer have it.</p><label for="recover-user">Username</label><input id="recover-user" autocomplete="username" required><label for="recover-code">One-time recovery code</label><input id="recover-code" autocomplete="off" required><label for="recover-password">New password</label><input id="recover-password" type="password" autocomplete="new-password" minlength="12" required><button class="outline full" type="submit">Reset password</button><p id="recovery-result" class="muted" role="status"></p></form></details>
       <details><summary>Accept an invitation</summary><form id="invite-accept-form"><p class="small-text">Use the invitation token supplied by your organisation administrator.</p><label for="invite-accept-token">Invitation token</label><input id="invite-accept-token" required minlength="32" autocomplete="off"><label for="invite-accept-password">Your new password</label><input id="invite-accept-password" type="password" minlength="12" required autocomplete="new-password"><button class="outline full" type="submit">Activate invited account</button><p class="small-text" id="invite-accept-result" role="status"></p></form></details></div>
       <small class="login-foot">Organisation-managed access. Contact your administrator for account assistance.</small>
     </main>
+    </section>
   </div>
 </div>
-<script src="/static/localization.js?v=1.0.1-rail-edition" defer></script><script src="/static/app.js?v=1.0.1-rail-edition" defer></script>
-<script src="/static/employee_ai.js?v=1.0.1-rail-edition" defer></script><script src="/static/workflows.js?v=1.0.1-rail-edition" defer></script><script src="/static/replacement.js?v=0.7.3-shift-replacement" defer></script><script src="/static/experience.js?v=1.0.1-rail-edition" defer></script></body></html>
+<script src="/static/localization.js?v=1.0.2-rail-edition" defer></script><script src="/static/app.js?v=1.0.2-rail-edition" defer></script>
+<script src="/static/employee_ai.js?v=1.0.2-rail-edition" defer></script><script src="/static/workflows.js?v=1.0.2-rail-edition" defer></script><script src="/static/replacement.js?v=0.7.3-shift-replacement" defer></script><script src="/static/experience.js?v=1.0.2-rail-edition" defer></script></body></html>

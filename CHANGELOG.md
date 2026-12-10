@@ -2,6 +2,21 @@
 
 All notable changes to RailOps Intelligence will be documented in this file.
 
+## [1.0.2] - Railway-themed login and interface improvements
+
+### Added and changed
+
+- Responsive split-screen authentication layout with railway artwork and a neutral RailOps product icon.
+- Login-specific light/dark presentation, saved theme preference and light default.
+- Updated input icons, responsive spacing and focus/reduced-motion styles; existing authentication, recovery and invitation controls retained.
+- Updated API, launcher, diagnostics, citation and additive release history to v1.0.2.
+
+### Packaging and limitations
+
+- Preserve v1.0.1 neutral branding, coordinated collector lifecycle, existing documentation and security exclusions. The company logo supplied in the archived snapshot is not redistributed.
+- Both setup packages embed the same checksum-verified full source payload and use a separate v1.0.2 workspace. No automatic data or account migration.
+- Native Windows/macOS execution and live integration validation remain outstanding. Confirm rights to redistribute the supplied railway artwork and source before public release.
+
 ## [1.0.1] - Coordinated launcher and collector startup
 
 ### Added and changed

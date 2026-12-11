@@ -604,7 +604,26 @@ html[lang="si"] body,html[lang="si"] button,html[lang="si"] input,html[lang="si"
 @media(max-width:900px){#login-screen .login-workspace{grid-template-columns:1fr;min-height:100svh;}#login-screen .railops-login-hero{display:none;}#login-screen .railops-login-side{padding:24px 16px;}#login-screen .login-card{max-width:520px;padding:28px 24px;}#login-screen .railops-login-logo{width:min(255px,100%);}#login-screen #login-heading{font-size:29px;} }
 @media(prefers-reduced-motion:reduce){#login-screen *{animation:none!important;transition:none!important;}}
 
+/* RailOps 1.0.3: optional rail palette; default keeps existing teal and blue. */
+:root{--metric-near-miss:#f18282;--metric-late:#efb76b}
+:root[data-theme="light"]{--metric-near-miss:#bd343e;--metric-late:#a56815;--sidebar:#fff}
+:root[data-theme-style="rail"]{--primary-bg:#c90025;--primary-hover:#aa0020;--focus:#ff778c;--series-1:#ff5269;--series-2:#9daec3;--series-3:#6f93c4;--series-4:#d4b46b;--series-5:#b2a9ed;--series-6:#50c5b3;--series-7:#a2aab8;--series-8:#dc8cb0;--metric-near-miss:#ff677b;--metric-late:#efb76b;--metric-before:#8db9f5;--metric-after:#efb76b;--metric-no-show:#ed8ba9;--metric-critical:#ff677b}
+:root[data-theme="light"][data-theme-style="rail"]{--primary-bg:#c90025;--primary-hover:#a90020;--focus:#c90025;--series-1:#c90025;--series-2:#63748a;--series-3:#2969b2;--series-4:#a56815;--series-5:#7064b4;--series-6:#087e72;--series-7:#8993a0;--series-8:#a65d90;--metric-near-miss:#c90025;--metric-late:#a56815;--metric-before:#2969b2;--metric-after:#a56815;--metric-no-show:#a93460;--metric-critical:#c90025;--sidebar:#fff}
+:root[data-theme-style="rail"] .nav.active{background:var(--primary-bg);color:white;border-color:transparent;box-shadow:none}
+:root[data-theme-style="rail"] .nav.active span{color:white}
+.sidebar .brand-mark.rail-mark{background:transparent;box-shadow:none;border-radius:0;width:74px;height:auto;flex:0 0 74px}
+.railops-sidebar-logo{display:block;width:100%;height:auto;border-radius:4px}
+.sidebar .brand-label strong{font-size:12px;line-height:1.35;letter-spacing:0}
+.collapsed .sidebar .brand-mark.rail-mark{width:46px;flex:none}
+@media(max-width:790px){.sidebar .brand-mark.rail-mark{width:46px;flex:none}}
+.pie-wrap > svg{width:min(210px,100%);height:auto;aspect-ratio:1/1;max-height:none;flex:none;align-self:center}
+#theme-style-select,#theme-select{max-width:280px}
+/* Keep the product mark above the product name; preserve the collapse control. */
+@media(min-width:791px){.app-shell:not(.collapsed) .sidebar .brand{display:grid;grid-template-columns:minmax(0,1fr) 24px;grid-template-rows:auto auto;column-gap:6px;row-gap:5px;margin-bottom:30px}.app-shell:not(.collapsed) .sidebar .brand-mark.rail-mark{grid-column:1;grid-row:1;width:112px;justify-self:center}.app-shell:not(.collapsed) .sidebar .brand-label{grid-column:1;grid-row:2;justify-self:center;text-align:center}.app-shell:not(.collapsed) .sidebar .brand-label strong{font-size:13px;white-space:nowrap}.app-shell:not(.collapsed) .sidebar .collapse{grid-column:2;grid-row:1/span 2;align-self:center;margin:0}}
+
 /* Neutral distribution: use the existing product icon rather than an organisation logo. */
 #login-screen .railops-login-logo {width:96px;height:96px;object-fit:contain;}
 :root[data-theme="dark"] #login-screen .railops-login-logo {background:transparent;padding:0;border-radius:0;}
 @media(max-width:900px){#login-screen .railops-login-logo{width:76px;height:76px;}}
+
+.sidebar .railops-sidebar-logo{max-width:64px;aspect-ratio:1;object-fit:contain;margin:auto;}

@@ -130,4 +130,7 @@ def init_platform_foundation():
         if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.2-rail-edition')) is None:
             db.add(PlatformRelease(version='1.0.2-rail-edition',
                    description='Railway-themed login and responsive interface improvements'))
+        if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.3-rail-edition')) is None:
+            db.add(PlatformRelease(version='1.0.3-rail-edition',
+                   description='Executive reporting, rail theme and chart enhancements'))
         db.commit()

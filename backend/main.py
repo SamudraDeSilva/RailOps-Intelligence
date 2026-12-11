@@ -35,7 +35,7 @@ async def lifespan(application):
     init_db()
     yield
 
-app=FastAPI(title='RailOps Intelligence',version='1.0.2',docs_url='/api/docs' if APP_ENV!='production' else None,redoc_url=None,lifespan=lifespan)
+app=FastAPI(title='RailOps Intelligence',version='1.0.3',docs_url='/api/docs' if APP_ENV!='production' else None,redoc_url=None,lifespan=lifespan)
 @app.middleware('http')
 async def response_timing(request,call_next):
     if not request.url.path.startswith('/api/'):
@@ -125,8 +125,8 @@ def _row_plan(x):return {'id':x.id,'group_id':x.group_id,'effective_from':x.effe
 def _row_attendance(x):return {'id':x.id,'group_id':x.group_id,'service_date':x.service_date.isoformat(),'event_at':x.event_at.isoformat(), 'sender':x.sender,'origin':x.origin, **{k:getattr(x,k) for k in [*ROLES,'near_miss','late','no_shows']}}
 
 @app.get('/api/health')
-def health():return {'status':'ok','application':'RailOps Intelligence','build':'railops-1.0.2',
-                     'edition':'Railway operations edition','release_preview':'v1.0.2-rail-edition','modules':['overview', 'workforce', 'executive', 'exceptions', 'safety', 'reports', 'monitor', 'access', 'integrations', 'system', 'settings']}
+def health():return {'status':'ok','application':'RailOps Intelligence','build':'railops-1.0.3',
+                     'edition':'Railway operations edition','release_preview':'v1.0.3-rail-edition','modules':['overview', 'workforce', 'executive', 'exceptions', 'safety', 'reports', 'monitor', 'access', 'integrations', 'system', 'settings']}
 
 @app.post('/api/auth/login')
 def login(body:Credentials,response:Response,db:Session=Depends(db_session)):
@@ -583,7 +583,7 @@ def generate_report(body:ReportRequest,user=Depends(require_permission('generate
     if body.end<body.start or (body.end-body.start).days>366:raise HTTPException(400,'Invalid date range')
     data=dashboard(db,body.start,body.end,body.group_id)
     payload={'pdf':pdf_bytes,'html':html_bytes,'csv':csv_bytes}[body.format](data)
-    filename=f'Operational_Intelligence_{body.start}_{body.end}_{secrets.token_hex(4)}.{body.format}'
+    filename=f'RailOps_Intelligence_{body.start}_{body.end}_{secrets.token_hex(4)}.{body.format}'
     (OUTPUT_DIR/filename).write_bytes(payload)
     rec=ReportArtifact(filename=filename,format=body.format,start=body.start,end=body.end,group_id=body.group_id,created_by=user.id)
     db.add(rec);db.flush();log(db,user,'REPORT_GENERATED','report',rec.id,filename);db.commit()
@@ -738,7 +738,7 @@ def monitor_diagnostics(start:date | None=None,end:date | None=None,
         reasons.append('No WhatsApp reports are stored yet. Check the collector scan note above.')
     elif len(reports)>len(within):
         reasons.append(f'{len(reports)-len(within)} WhatsApp report(s) are outside the selected range.')
-    return {'build':'railops-1.0.2','active_groups':len(groups),
+    return {'build':'railops-1.0.3','active_groups':len(groups),
             'monitoring_requested':status['desired_running'],'collector_online':status['online'],
             'collector_status':status['status'],'collector_note':status['note'],
             'imported_total':len(reports),'imported_in_range':len(within),

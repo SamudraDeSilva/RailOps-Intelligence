@@ -1,4 +1,4 @@
-# Local setup and validation - v1.0.2
+# Local setup and validation - v1.0.3
 
 ## Requirements
 
@@ -15,7 +15,7 @@
 
 ## Local storage and isolation
 
-Windows: `%LOCALAPPDATA%\RailOps Intelligence\v1.0.2`. macOS: `~/Library/Application Support/RailOps Intelligence/v1.0.2`. Each archived release creates a separate workspace and account set. No automatic migration or in-place upgrade of a previous release is supported by these retrospective installers. Stop any earlier edition before launching another because they share port 8011. Do not copy live data or reuse a separate organisation's database. Back up existing installations independently.
+Windows: `%LOCALAPPDATA%\RailOps Intelligence\v1.0.3`. macOS: `~/Library/Application Support/RailOps Intelligence/v1.0.3`. Each archived release creates a separate workspace and account set. No automatic migration or in-place upgrade of a previous release is supported by these retrospective installers. Stop any earlier edition before launching another because they share port 8011. Do not copy live data or reuse a separate organisation's database. Back up existing installations independently.
 
 ## Source setup
 

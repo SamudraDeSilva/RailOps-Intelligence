@@ -149,3 +149,6 @@ def pdf_bytes(data):
     story.append(Spacer(1,10));story.append(Paragraph('Source completeness',ss['Heading2']))
     story.append(Paragraph('Missing source values remain unknown, not zero. Changes do not reduce already-actual staffing a second time. Near-miss share shows recorded counts, not risk-adjusted rates.',ss['Normal']))
     doc.build(story);return output.getvalue()
+
+# v1.0.3 detailed board-ready reports; CSV register remains unchanged.
+from .board_report import pdf_bytes, html_bytes

@@ -2,6 +2,21 @@
 
 All notable changes to RailOps Intelligence will be documented in this file.
 
+## [1.0.3] - Executive reporting and theme management
+
+### Added and changed
+
+- Detailed executive PDF and offline HTML reports, with scorecards, operational charts, group-level registers and data-quality commentary. CSV exception reporting remains unchanged.
+- Independent default/rail palette and light/dark appearance preferences.
+- Updated pie charts, sparklines and daily trends, distinguishing missing observations using dashed segments.
+- Updated RailOps report filenames, version metadata and additive application release history.
+
+### Packaging and limitations
+
+- Retain neutral product branding, security exclusions and prior documentation; exclude the company-specific logos from the supplied snapshot.
+- Both setup packages embed the same checksum-verified full source payload in a separate v1.0.3 workspace. No automatic account or database migration.
+- Native Windows/macOS installation, interactive browser acceptance and live external connectivity remain outstanding.
+
 ## [1.0.2] - Railway-themed login and interface improvements
 
 ### Added and changed

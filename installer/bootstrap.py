@@ -9,7 +9,7 @@ if sys.platform=='darwin': STORE=Path.home()/'Library'/'Application Support'/'Ra
 elif os.name=='nt': STORE=Path(os.environ['LOCALAPPDATA'])/'RailOps Intelligence'
 else: STORE=Path.home()/'.local/share/RailOps Intelligence'
 BASE_STORE=STORE
-STORE=BASE_STORE/'v1.0.2'
+STORE=BASE_STORE/'v1.0.3'
 RUNTIME=STORE/'runtime';VENV=STORE/('py'+str(sys.version_info.major)+str(sys.version_info.minor)+'-'+platform.machine().lower())
 PYTHON=VENV/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
@@ -111,7 +111,7 @@ def main():
     root=tk.Tk();root.title('RailOps Intelligence');root.geometry('540x205');root.resizable(False,False)
     f=ttk.Frame(root,padding=24);f.pack(fill='both',expand=True)
     ttk.Label(f,text='RailOps Intelligence',font=('Helvetica',23,'bold')).pack(anchor='w')
-    ttk.Label(f,text='One Click Desktop Edition • v1.0.2 Rail Edition').pack(anchor='w')
+    ttk.Label(f,text='One Click Desktop Edition • v1.0.3 Rail Edition').pack(anchor='w')
     text=tk.StringVar(value='Checking installation…');ttk.Label(f,textvariable=text,wraplength=490).pack(anchor='w',pady=18)
     bar=ttk.Progressbar(f,mode='indeterminate');bar.pack(fill='x');bar.start(15)
     q=queue.Queue();lock=None

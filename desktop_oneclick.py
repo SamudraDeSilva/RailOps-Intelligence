@@ -7,7 +7,7 @@ from tkinter import ttk, messagebox, simpledialog, filedialog
 from dotenv import dotenv_values
 from desktop_accounts import LauncherAccounts, CONTROLS
 from desktop_platform import brand_window, python_console, python_gui, NO_WINDOW
-from collector_start import collector_config, verify_pairing
+from collector_start import collector_config, verify_pairing, collector_environment
 ROOT=Path(__file__).resolve().parent
 STORE=ROOT.parent
 URL='http://127.0.0.1:8011'
@@ -53,7 +53,7 @@ class Desktop:
             self.login_screen()
         except Exception as e:messagebox.showerror('Launcher setup stopped',str(e),parent=self.root);self.close()
     def login_screen(self):
-        self.role=None;self._header('Desktop launcher sign-in • v1.0.3 Desktop Edition')
+        self.role=None;self._header('Desktop launcher sign-in • v1.0.4 Desktop Edition')
         ttk.Label(self.frame,text='Launcher account (separate from your web login)').pack(anchor='w')
         name=tk.StringVar(value='user');ttk.Combobox(self.frame,state='readonly',textvariable=name,values=self.accounts.names()).pack(fill='x',pady=(2,12))
         ttk.Label(self.frame,text='Launcher password').pack(anchor='w');pw=ttk.Entry(self.frame,show='*');pw.pack(fill='x',pady=(2,12));pw.focus_set()
@@ -168,12 +168,12 @@ class Desktop:
         try:
             config=collector_config(STORE)
             if not config:return 'Web ready | WhatsApp not paired; ask launcher administrator.'
-            token,date_order=config
+            token,date_order,browser_mode=config
             commands=verify_pairing(URL,token)
             probe=subprocess.run([python_console(),'-c','import playwright, httpx'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=NO_WINDOW,timeout=15)
             if probe.returncode:return 'Web ready | Collector dependencies missing; ask administrator.'
             self.stop_path=STORE/('stop-collector-'+uuid.uuid4().hex+'.flag')
-            env=environment();env.update(OI_WEB_URL=URL,OI_BRIDGE_TOKEN=token,OI_COLLECTOR_STOP_FILE=str(self.stop_path),OI_SESSION_DIR=str(STORE/'whatsapp_session'),OI_BROWSER_HEADLESS='false',OI_WHATSAPP_DATE_ORDER=date_order)
+            env=collector_environment(environment(),STORE,token,date_order,browser_mode,self.stop_path)
             with open(STORE/'collector.log','w',encoding='utf-8') as log:
                 self.collector=subprocess.Popen([python_console(),'-m','collector.agent'],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
             return 'Web ready | Collector starting' if commands['running'] else 'Web ready | Collector waiting for web administrator to enable monitoring.'

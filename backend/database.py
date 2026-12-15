@@ -133,4 +133,7 @@ def init_platform_foundation():
         if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.3-rail-edition')) is None:
             db.add(PlatformRelease(version='1.0.3-rail-edition',
                    description='Executive reporting, rail theme and chart enhancements'))
+        if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.4-rail-edition')) is None:
+            db.add(PlatformRelease(version='1.0.4-rail-edition',
+                   description='Persistent dashboard filters and group-only collector rotation'))
         db.commit()

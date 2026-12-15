@@ -34,8 +34,8 @@ EDITION = 'RailOps specialist edition'
 
 
 def python_executable():
-    candidate = ROOT / '.venv-macos' / 'bin' / 'python'
-    return str(candidate if candidate.is_file() else Path(sys.executable))
+    from desktop_platform import python_console
+    return python_console()
 
 
 def validate_url(value):
@@ -405,12 +405,11 @@ class MacLauncher:
             self.queue.put(('open', url))
             if token and not self.collector:
                 self.stop_path = STORE / ('stop-collector-' + uuid.uuid4().hex + '.flag')
-                env['OI_WEB_URL'] = url
-                env['OI_BRIDGE_TOKEN'] = token  # Environment only, never command-line arguments or settings JSON.
-                env['OI_COLLECTOR_STOP_FILE'] = str(self.stop_path)
-                env['OI_SESSION_DIR'] = str(STORE / 'whatsapp_session')
-                env['OI_BROWSER_HEADLESS'] = 'false' if browser_mode == 'Visible' else 'true'
-                env['OI_WHATSAPP_DATE_ORDER'] = date_order
+                from collector_start import collector_environment
+                if url == 'http://127.0.0.1:8011':
+                    env=collector_environment(env,STORE,token,date_order,browser_mode,self.stop_path)
+                else:
+                    env.update(OI_WEB_URL=url,OI_BRIDGE_TOKEN=token,OI_COLLECTOR_STOP_FILE=str(self.stop_path),OI_SESSION_DIR=str(STORE/'whatsapp_session'),OI_BROWSER_HEADLESS='false' if browser_mode=='Visible' else 'true',OI_WHATSAPP_DATE_ORDER=date_order)
                 self.collector = self._launch([python, '-m', 'collector.agent'], env, 'Collector')
                 self._note('Collector started. In WhatsApp Monitor, an admin must still enable monitoring.')
             elif not token:

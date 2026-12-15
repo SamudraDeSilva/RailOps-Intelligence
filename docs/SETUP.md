@@ -1,4 +1,4 @@
-# Local setup and validation - v1.0.3
+# Local setup and validation - v1.0.4
 
 ## Requirements
 
@@ -11,11 +11,11 @@
 1. Choose distinct launcher administrator and standard-user passwords (12+ characters).
 2. Sign in as launcher admin, initialise the separate web administrator and keep the recovery code private.
 3. Start the local service and open the browser at `http://127.0.0.1:8011`. Keep the service bound to loopback. Do not expose it to the internet.
-4. Configure groups, staffing rules and authorised data imports. For optional collector support install `requirements-collector.txt` and Playwright Chromium inside the private Python environment; configure pairing through the relevant application controls. Use only authorised accounts and groups.
+4. Configure groups, staffing rules and authorised data imports. For optional collector support install `requirements-collector.txt` and Playwright Chromium inside the private Python environment; configure pairing through the relevant application controls. Use only authorised accounts and groups. Configure exact unique group titles, date order and browser mode in the Control Centre. The collector requires the active Groups filter; unknown layouts or unsupported labels may prevent collection.
 
 ## Local storage and isolation
 
-Windows: `%LOCALAPPDATA%\RailOps Intelligence\v1.0.3`. macOS: `~/Library/Application Support/RailOps Intelligence/v1.0.3`. Each archived release creates a separate workspace and account set. No automatic migration or in-place upgrade of a previous release is supported by these retrospective installers. Stop any earlier edition before launching another because they share port 8011. Do not copy live data or reuse a separate organisation's database. Back up existing installations independently.
+Windows: `%LOCALAPPDATA%\RailOps Intelligence\v1.0.4`. macOS: `~/Library/Application Support/RailOps Intelligence/v1.0.4`. Each archived release creates a separate workspace and account set. No automatic migration or in-place upgrade of a previous release is supported by these retrospective installers. Stop any earlier edition before launching another because they share port 8011. Do not copy live data or reuse a separate organisation's database. Back up existing installations independently.
 
 ## Source setup
 

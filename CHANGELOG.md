@@ -2,6 +2,18 @@
 
 All notable changes to RailOps Intelligence will be documented in this file.
 
+## [1.0.5] - Collector compatibility and diagnostics
+
+### Added and changed
+
+- Expand Groups control recognition and selected-state detection for alternative browser layouts.
+- Permit group lookup without a confirmed filter only with explicit group-row evidence; preserve exact title and header checks and reject private identifiers and ambiguous visible matches.
+- Expand bounded chat-list navigation and expose exact eligible match counts in collector diagnostics.
+- Centralise current release metadata and backfill missing history without overwriting existing entries. Label database registration dates accurately.
+- Preserve dashboard preferences, one-group rotation, reporting, themes and coordinated launchers from prior releases.
+- Retain neutral branding, security exclusions and licence. Both installers contain matching checksum-verified source in separate v1.0.5 workspaces; no automatic data migration.
+- Native installation and live WhatsApp/remote database compatibility remain unverified.
+
 ## [1.0.4] - Persistent dashboard filters and group rotation
 
 ### Added and changed

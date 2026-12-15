@@ -121,19 +121,10 @@ def init_platform_foundation():
         if db.scalar(select(PlatformSubscription.id).limit(1)) is None:
             db.add(PlatformSubscription(organisation_id=1,plan_code='business',
                                        status='unconfigured',payment_provider='none'))
-        if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.0-rail-edition')) is None:
-            db.add(PlatformRelease(version='1.0.0-rail-edition',
-                   description='Rail operations administration, integration log and diagnostics'))
-        if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.1-rail-edition')) is None:
-            db.add(PlatformRelease(version='1.0.1-rail-edition',
-                   description='Coordinated launcher and authorised collector startup'))
-        if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.2-rail-edition')) is None:
-            db.add(PlatformRelease(version='1.0.2-rail-edition',
-                   description='Railway-themed login and responsive interface improvements'))
-        if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.3-rail-edition')) is None:
-            db.add(PlatformRelease(version='1.0.3-rail-edition',
-                   description='Executive reporting, rail theme and chart enhancements'))
-        if db.scalar(select(PlatformRelease.id).where(PlatformRelease.version=='1.0.4-rail-edition')) is None:
-            db.add(PlatformRelease(version='1.0.4-rail-edition',
-                   description='Persistent dashboard filters and group-only collector rotation'))
+        # Backfill missing historical releases without changing existing entries.
+        from .release_info import RELEASE_HISTORY
+        existing_versions=set(db.scalars(select(PlatformRelease.version)).all())
+        for version, description in RELEASE_HISTORY:
+            if version not in existing_versions:
+                db.add(PlatformRelease(version=version, description=description))
         db.commit()

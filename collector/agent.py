@@ -69,8 +69,8 @@ async def serve():
                                 note=(f"Configured group not verified this cycle. "
                                       f"Last attempted: {browser.group[:55]}. "
                                       f"Lookup: {browser.last_lookup.get('reason','unknown')}; "
-                                      f"search available: {browser.last_lookup.get('search_available',False)}; "
-                                      f"Check Groups filter and exact WhatsApp title in Settings.")
+                                      f"exact matches: {browser.last_lookup.get('exact_list_hits',0)}; "
+                                      f"Check the exact WhatsApp title in Settings and the Groups filter or explicit group identity.")
                             elif stats['api_errors']:
                                 note=(f"WhatsApp scan reached {stats['located']} chats but API rejected "
                                       f"{stats['api_errors']} message(s). Check collector log. "

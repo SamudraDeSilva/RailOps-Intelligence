@@ -3,6 +3,7 @@
 No auto-payments or cross-tenant access. Never treat manual entitlements as paid.
 """
 from datetime import timedelta
+from .release_info import CURRENT_RELEASE
 import hashlib, json, os, secrets, re, sqlite3
 from time import perf_counter
 from pathlib import Path
@@ -262,7 +263,7 @@ def diagnostics(user=Depends(_admin),db:Session=Depends(db_session)):
         'storage':'local_filesystem','multi_tenant_enabled':False,
         'payments':'not_configured','backup':'not_verified',
         'deployment_environment':os.environ.get('APP_ENV','development'),
-        'release':'1.0.4-rail-edition',
+        'release':CURRENT_RELEASE,
         'warnings':['Multi-company access is disabled until complete isolation and audit tests pass.',
                     
                     'Local uploaded documents and reports require secure durable hosting and verified backups.']}

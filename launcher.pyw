@@ -33,15 +33,9 @@ DEFAULT_URL = 'http://127.0.0.1:8011'
 
 
 def python_executable():
-    candidate = ROOT / '.venv' / 'Scripts' / 'python.exe'
-    if os.name == 'nt' and candidate.is_file():
-        return str(candidate)
-    p = Path(sys.executable)
-    if p.name.lower() in ('pythonw.exe', 'pythonw'):
-        replacement = p.with_name('python.exe' if os.name == 'nt' else 'python')
-        if replacement.exists():
-            return str(replacement)
-    return str(p)
+    # Always use the launcher-managed interpreter, not a stale runtime/.venv.
+    from desktop_platform import python_console
+    return python_console()
 
 
 def _validate_url(url):
@@ -304,12 +298,12 @@ class Launcher:
                 self.root.after(3500, self.test_connection)
                 return
             self.stop_path = STORE / ('stop-collector-' + uuid.uuid4().hex + '.flag')
-            env['OI_COLLECTOR_STOP_FILE'] = str(self.stop_path)
-            env['OI_SESSION_DIR'] = str(STORE / 'whatsapp_session')
-            env['OI_WEB_URL'] = url
-            env['OI_BRIDGE_TOKEN'] = token  # Child environment only; never in command line/log files.
-            env['OI_BROWSER_HEADLESS'] = 'false' if self.browser_mode.get() == 'Visible' else 'true'
-            env['OI_WHATSAPP_DATE_ORDER'] = self.date_order.get()
+            from collector_start import collector_environment
+            # Keep the existing Control Centre remote mode separate.
+            if url == DEFAULT_URL:
+                env=collector_environment(env,STORE,token,self.date_order.get(),self.browser_mode.get(),self.stop_path)
+            else:
+                env.update(OI_WEB_URL=url,OI_BRIDGE_TOKEN=token,OI_COLLECTOR_STOP_FILE=str(self.stop_path),OI_SESSION_DIR=str(STORE/'whatsapp_session'),OI_BROWSER_HEADLESS='false' if self.browser_mode.get()=='Visible' else 'true',OI_WHATSAPP_DATE_ORDER=self.date_order.get())
             self.collector = self._launch([exe, '-m', 'collector.agent'], env, 'Collector')
             self.status.set('Started. Open WhatsApp Monitor and click Start monitoring in the web app.')
             self.root.after(3500, self.test_connection)

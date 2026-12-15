@@ -55,7 +55,7 @@ async def serve():
                         try:
                             saved=await browser.scan_cycle(groups)
                             stats=browser.last_scan
-                            note=(f"Verified chats {stats['located']}/{min(2,len(groups))}; "
+                            note=(f"Verified groups {stats['located']}/{min(1,len(groups))}; "
                                   f"visible {stats['messages_visible']}, readable {stats['readable']}, "
                                   f"matching {stats['candidates']}, imported {stats['imported']}, "
                                   f"duplicate {stats['duplicates']}, missing {stats['missing']}, "
@@ -66,11 +66,11 @@ async def serve():
                             if groups and stats['located']==0:
                                 # The browser is logged in, but nothing is being scanned.
                                 # Surface the actual issue in the dashboard, not just logs.
-                                note=(f"No configured group found in WhatsApp (0/{stats['configured']}). "
+                                note=(f"Configured group not verified this cycle. "
                                       f"Last attempted: {browser.group[:55]}. "
                                       f"Lookup: {browser.last_lookup.get('reason','unknown')}; "
                                       f"search available: {browser.last_lookup.get('search_available',False)}; "
-                                      f"Configure the exact WhatsApp chat title separately in Settings.")
+                                      f"Check Groups filter and exact WhatsApp title in Settings.")
                             elif stats['api_errors']:
                                 note=(f"WhatsApp scan reached {stats['located']} chats but API rejected "
                                       f"{stats['api_errors']} message(s). Check collector log. "

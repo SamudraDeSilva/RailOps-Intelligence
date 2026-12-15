@@ -2,6 +2,20 @@
 
 All notable changes to RailOps Intelligence will be documented in this file.
 
+## [1.0.4] - Persistent dashboard filters and group rotation
+
+### Added and changed
+
+- Persist validated date ranges, group selection and permitted page per browser/account; improve selection of imported service dates and retain manual preferences.
+- Share local collector startup settings across One Click and platform Control Centre launchers; use the launcher-managed Python interpreter.
+- Attempt one configured group per scan cycle with bounded group-list navigation, exact title/header checks and fail-closed behaviour when the Groups filter cannot be confirmed.
+- Update diagnostics and additive release history; retain the v1.0.3 reporting and theme features.
+
+### Packaging and limitations
+
+- Preserve neutral branding, documentation, licence and security exclusions. Both installers embed the same complete source in a separate v1.0.4 workspace; no automatic migration.
+- Native installation, interactive browser acceptance, live WhatsApp collection and remote database connectivity remain unverified. The Groups filter may be unavailable on some WhatsApp layouts or languages.
+
 ## [1.0.3] - Executive reporting and theme management
 
 ### Added and changed

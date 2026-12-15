@@ -88,7 +88,7 @@ class WhatsAppBrowser:
         self.client=client
         self.session_dir=session_dir
         self.playwright=None;self.context=None;self.page=None
-        self.cursor=0;self.seen=set();self.groups_scanned=set()
+        self.cursor=0;self.seen=set();self.groups_scanned=set();self.verified_title=None
         self.last_qr=None;self.qr=None;self.group=''
         self.last_lookup={'reason':'not attempted','search_available':False,'exact_list_hits':0,'opened_unverified':0}
         self.last_scan={'configured':0,'located':0,'missing':0,'messages_visible':0,'readable':0,'metadata_missing':0,'candidates':0,'imported':0,'duplicates':0,'ignored':0,'errors':0,'timestamp_errors':0,'api_errors':0}
@@ -132,206 +132,128 @@ class WhatsAppBrowser:
                     if len(png)<320000:return base64.b64encode(png).decode('ascii')
             except Exception:pass
         return None
-    @staticmethod
-    async def _element_titles(element):
-        """Read discrete element labels without examining message-body text."""
-        candidates=[]
-        for attribute in ('title','aria-label'):
-            try:
-                value=(await element.get_attribute(attribute) or '').strip()
-                if value and '\n' not in value and len(value)<170:
-                    candidates.append(value)
-            except Exception:pass
-        try:
-            value=(await element.inner_text(timeout=900) or '').strip()
-            if value and '\n' not in value and len(value)<170:
-                candidates.append(value)
-        except Exception:pass
-        return candidates
+    async def _groups_filter(self):
+        """Only use WhatsApp's explicit Groups filter. Unknown UI fails closed."""
+        for scope in ('#side', '#pane-side'):
+            root=self.page.locator(scope)
+            for role in ('button','tab','radio'):
+                matches=root.get_by_role(role,name=re.compile(r'^Groups$',re.I))
+                for i in range(min(await matches.count(),3)):
+                    item=matches.nth(i)
+                    if await item.is_visible():return item
+        return None
 
-    async def _header_candidates(self):
-        """Inspect only conversation-header labels, not messages or the sidebar.
-
-        Modern WhatsApp builds may place the title in an unlabelled span or
-        a role=banner node rather than a span[title]. No message text is read.
-        """
-        labels=[]
-        for selector in HEADER_SELECTORS:
-            try:
-                elements=self.page.locator(selector)
-                for index in range(min(await elements.count(),20)):
-                    labels.extend(await self._element_titles(elements.nth(index)))
-            except Exception:
-                pass
+    async def _groups_filter_active(self):
         try:
-            # Header roots only, never the whole #main (which includes messages).
-            more=await self.page.evaluate("""() => {
-              const roots=[...document.querySelectorAll(
-                '#main header, #main [role="banner"], #main [data-testid="conversation-header"], [data-testid="conversation-header"]')];
-              const out=[];
-              for(const root of roots){
-                const nodes=root.querySelectorAll('span, [title], [aria-label], h1, h2, [role="heading"]');
-                for(const el of Array.from(nodes).slice(0,100)){
-                  for(const value of [el.getAttribute('title'),el.getAttribute('aria-label'), el.textContent]){
-                    const str=(value||'').trim();
-                    if(str && str.length<=160 && !/[\\r\\n]/.test(str))out.push(str);
-                  }
-                }
-              }
-              return out.slice(0,160);
-            }""")
-            if isinstance(more,list):labels.extend(v for v in more if isinstance(v,str))
-        except Exception:
-            pass
-        return labels
+            chip=await self._groups_filter()
+            return bool(chip is not None and await chip.evaluate("""e => ['aria-pressed','aria-selected','aria-checked'].some(k=>e.getAttribute(k)==='true') || ['active','checked','selected','on'].includes(e.getAttribute('data-state'))"""))
+        except Exception:return False
+
+    async def _select_groups_filter(self):
+        try:
+            chip=await self._groups_filter()
+            if chip is None:return False
+            if not await self._groups_filter_active():
+                await chip.click(timeout=2500)
+                for _ in range(12):
+                    if await self._groups_filter_active():break
+                    await asyncio.sleep(.2)
+                # Allow list rerender after filter change; never use global search.
+                await asyncio.sleep(.35)
+            return await self._groups_filter_active()
+        except Exception:return False
 
     async def _header_matches(self, group_name):
-        """Require an exact title match INSIDE the active conversation header."""
-        target=normalise_chat_title(group_name)
-        candidates=await self._header_candidates()
-        self.last_lookup['header_labels_checked']=len(candidates)
-        return any(normalise_chat_title(label)==target for label in candidates)
+        """Check the PRIMARY title and the active group-only filter, not arbitrary header text."""
+        if not await self._groups_filter_active():return False
+        try:
+            title=await self.page.evaluate("""() => {
+              const header=document.querySelector('#main header, #main [role="banner"], #main [data-testid="conversation-header"]');
+              if(!header)return null;
+              const primary=header.querySelector('[data-testid="conversation-info-header"]');
+              const label=(primary && (primary.matches('span[title]')?primary:primary.querySelector('span[title]'))) || header.querySelector('span[title]');
+              if(label)return label.getAttribute('title');
+              const heading=header.querySelector('[role="heading"], h1, h2, [data-testid="conversation-info-header"] [dir="auto"]');
+              return heading?.textContent?.trim() || null;
+            }""")
+            self.last_lookup['header_labels_checked']=1 if title else 0
+            return bool(title and normalise_chat_title(title)==normalise_chat_title(group_name))
+        except Exception:return False
 
-    async def _verify_header_after_click(self, group_name, wait_seconds=2.5):
-        """Allow the chat header to finish rendering before rejecting a click."""
+    async def _verify_header_after_click(self, group_name, wait_seconds=3.0):
         until=asyncio.get_running_loop().time()+wait_seconds
         while True:
             if await self._header_matches(group_name):return True
             if asyncio.get_running_loop().time()>=until:return False
-            await asyncio.sleep(.25)
+            await asyncio.sleep(.2)
 
-    async def _click_candidate(self, item, group_name):
-        """Click only a labelled sidebar hit; verify its header after navigation."""
-        for candidate in (item, item.locator('xpath=ancestor::*[@role="row" or @role="listitem"][1]')):
-            try:
-                await candidate.click(timeout=2000)
-                self.last_lookup['clicks']+=1
-                if await self._verify_header_after_click(group_name):return True
-                self.last_lookup['opened_unverified']+=1
-            except Exception:
-                continue
-        return False
+    async def _group_rows(self):
+        # Only primary chat-row titles, never message preview text or search results.
+        # Read visible group-filtered rows in one DOM call; do not click while enumerating.
+        if not await self._groups_filter_active():return []
+        return await self.page.evaluate("""() => {
+          const root=document.querySelector('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"]');
+          if(!root)return [];
+          const rows=Array.from(root.querySelectorAll('[role="row"], [role="listitem"], [data-testid="cell-frame-container"]'));
+          const out=[];
+          for(let i=0;i<rows.length;i++){
+            const row=rows[i];
+            // Avoid nested row duplicates. A real row owns one primary title.
+            if(row.querySelector('[role="row"], [role="listitem"], [data-testid="cell-frame-container"]'))continue;
+            const cell=row.querySelector('[data-testid="cell-frame-title"]');
+            const title=cell?(cell.getAttribute('title')||cell.querySelector('[title]')?.getAttribute('title')||cell.textContent?.trim()):row.querySelector('span[title]')?.getAttribute('title');
+            if(title)out.push({index:i,title});
+          }
+          return out;
+        }""")
 
-    async def _open_exact_title(self, group_name):
-        """Fast exact-title lookup using visible titles or sidebar text only.
-
-        Avoid iterating through all chat rows. That becomes exponentially slow
-        with 40+ groups, and repeatedly clicking the same unverified chat
-        can stall monitoring for minutes.
-        """
-        quoted=json.dumps(group_name,ensure_ascii=False)
-        for selector in (f'#side span[title={quoted}]',
-                         f'#pane-side span[title={quoted}]',
-                         f'#side [title={quoted}]',
-                         f'[data-testid="chat-list"] [title={quoted}]'):
-            try:
-                elements=self.page.locator(selector)
-                for index in range(min(await elements.count(),5)):
-                    item=elements.nth(index)
-                    self.last_lookup['exact_list_hits']+=1
-                    if await self._click_candidate(item,group_name):
-                        self.last_lookup['reason']='verified exact sidebar title'
-                        return True
-                # If an exact title was clicked but its header did not match,
-                # stop here rather than repeatedly clicking the same chat.
-                if self.last_lookup['opened_unverified']:return False
-            except Exception:pass
-        for scope in ('#pane-side','#side','[data-testid="chat-list"]','[aria-label="Chat list"]'):
-            try:
-                container=self.page.locator(scope)
-                if not await container.count():continue
-                matches=container.get_by_text(group_name,exact=True)
-                for index in range(min(await matches.count(),5)):
-                    self.last_lookup['exact_list_hits']+=1
-                    if await self._click_candidate(matches.nth(index),group_name):
-                        self.last_lookup['reason']='verified exact chat text'
-                        return True
-                if self.last_lookup['opened_unverified']:return False
-            except Exception:pass
-        return False
-
-    async def _search_field(self):
-        for selector in SEARCH_FIELDS:
-            try:
-                node=self.page.locator(selector).first
-                if await node.is_visible(timeout=300):
-                    self.last_lookup['search_available']=True
-                    return node
-            except Exception:pass
-        for role in ('searchbox','textbox'):
-            try:
-                candidate=self.page.get_by_role(role,name=re.compile('search',re.I)).first
-                if await candidate.is_visible(timeout=300):
-                    # Only permit the search UI; never type in WhatsApp composer.
-                    allowed=await candidate.evaluate('e => !!e.closest("#side, #pane-side, [data-testid=chat-list-search]")')
-                    if allowed:
-                        self.last_lookup['search_available']=True
-                        return candidate
-            except Exception:pass
-        return None
+    async def _scroll_group_list(self, reset=False):
+        return await self.page.evaluate("""reset => {
+          const root=document.querySelector('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"]');
+          if(!root)return false;
+          let scroller=[root,...root.querySelectorAll('div')].find(e=>e.clientHeight>80&&e.scrollHeight>e.clientHeight+10&&['auto','scroll'].includes(getComputedStyle(e).overflowY));
+          if(!scroller)return false;
+          const old=scroller.scrollTop;
+          scroller.scrollTop=reset?0:Math.min(scroller.scrollHeight-scroller.clientHeight,old+Math.max(100,scroller.clientHeight*.75));
+          return scroller.scrollTop!==old;
+        }""",reset)
 
     async def _click_group(self, group_name):
-        """Two-stage group lookup with exact-title verification and bounded wait."""
-        self.last_lookup={'reason':'not found','search_available':False,
-                          'exact_list_hits':0,'opened_unverified':0,
-                          'clicks':0,'header_labels_checked':0,'search_attempted':False}
-        if await self._header_matches(group_name):
-            self.last_lookup['reason']='already open and verified'
-            return True
-        if await self._open_exact_title(group_name):return True
-
-        field=await self._search_field()
-        if field is None:
-            for selector in SEARCH_BUTTONS:
-                try:
-                    button=self.page.locator(selector).first
-                    if await button.is_visible(timeout=300):
-                        await button.click(timeout=1800)
-                        await asyncio.sleep(.35)
-                        field=await self._search_field()
-                        if field is not None:break
-                except Exception:pass
-        if field is None:
-            self.last_lookup['reason']='WhatsApp sidebar search input not found; open this chat manually in visible browser to test header detection'
+        self.verified_title=None
+        self.last_lookup={'reason':'not found','search_available':False,'exact_list_hits':0,'opened_unverified':0,'clicks':0,'header_labels_checked':0,'search_attempted':False}
+        if not await self._select_groups_filter():
+            self.last_lookup['reason']='Groups-only filter unavailable or not confirmed; no chats opened'
             return False
-        self.last_lookup['search_attempted']=True
+        target=normalise_chat_title(group_name)
+        if not target:return False
         try:
-            # WhatsApp search is asynchronous, often slower than 800ms.
-            # Match the ENTIRE title after search; never accept fuzzy matches.
-            await field.fill(group_name,timeout=3500)
-            for retry in range(8):
-                await asyncio.sleep(.65)
-                if await self._open_exact_title(group_name):
-                    self.last_lookup['reason']='verified through sidebar search'
-                    return True
-                if self.last_lookup['opened_unverified']:
-                    # React may re-render the results between the pointer-down
-                    # and click. Retry once, then try keyboard selection ONLY
-                    # within the validated sidebar search box. The header
-                    # must still match before any message is read.
-                    await asyncio.sleep(.5)
-                    if await self._open_exact_title(group_name):
-                        self.last_lookup['reason']='verified after search-result rerender'
-                        return True
-                    try:
-                        await field.press('Enter',timeout=1500)
-                        if await self._verify_header_after_click(group_name):
-                            self.last_lookup['reason']='verified via sidebar Enter selection'
-                            return True
-                    except Exception:pass
-                    self.last_lookup['reason']='exact search result opened, but conversation header does not match'
-                    return False
-                if await self._header_matches(group_name):
-                    self.last_lookup['reason']='verified opened conversation after search'
-                    return True
-            self.last_lookup['reason']=('search found a title but header did not match'
-                    if self.last_lookup['exact_list_hits'] else 'no exact match after waiting for search results')
-        except Exception as exc:
-            self.last_lookup['reason']='search field interaction failed'
-            LOG.info('WhatsApp sidebar search failed: %s',type(exc).__name__)
-        finally:
-            try:await field.fill('',timeout=1500)
-            except Exception:pass
+            if await self._scroll_group_list(reset=True):await asyncio.sleep(.2)
+            for _ in range(64):
+                if not await self._groups_filter_active():
+                    self.last_lookup['reason']='Groups filter lost; no chats opened';return False
+                rows=await self._group_rows()
+                matches=[r for r in rows if normalise_chat_title(r['title'])==target]
+                self.last_lookup['exact_list_hits']=len(matches)
+                if len(matches)>1:
+                    self.last_lookup['reason']='Ambiguous group title; configure a unique exact title';return False
+                if matches:
+                    root=self.page.locator('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"]').first
+                    row=root.locator('[role="row"], [role="listitem"], [data-testid="cell-frame-container"]').nth(matches[0]['index'])
+                    # Recheck the actual target immediately before clicking in case virtualized rows changed.
+                    actual=await row.evaluate("""r=>{const c=r.querySelector('[data-testid="cell-frame-title"]');return c?(c.getAttribute('title')||c.querySelector('[title]')?.getAttribute('title')||c.textContent?.trim()):r.querySelector('span[title]')?.getAttribute('title')}""")
+                    if normalise_chat_title(actual)!=target or not await self._groups_filter_active():
+                        self.last_lookup['reason']='Group row changed; retry next cycle';return False
+                    await row.click(timeout=2500);self.last_lookup['clicks']+=1
+                    await asyncio.sleep(.25)
+                    if await self._verify_header_after_click(group_name):
+                        self.verified_title=target
+                        self.last_lookup['reason']='verified exact group title in Groups filter';return True
+                    self.last_lookup['opened_unverified']+=1;self.last_lookup['reason']='Group header could not be verified';return False
+                if not await self._scroll_group_list():break
+                await asyncio.sleep(.18)
+            self.last_lookup['reason']='Exact configured title not found in Groups filter'
+        except Exception:
+            self.last_lookup['reason']='Group-only lookup failed; retry next cycle'
         return False
 
     async def _message_nodes(self):
@@ -363,7 +285,8 @@ class WhatsAppBrowser:
             except Exception:pass
         return None
 
-    async def _scan_active_chat(self,group_name):
+    async def _scan_active_chat(self,group_name,chat_title):
+        if self.verified_title!=normalise_chat_title(chat_title) or not await self._header_matches(chat_title):return 0
         nodes=await self._message_nodes()
         if nodes is None:return 0
         count=await nodes.count(); imported=0
@@ -371,6 +294,7 @@ class WhatsAppBrowser:
         for index in range(max(0,count-160),count):
             node=nodes.nth(index)
             try:
+                if not await self._header_matches(chat_title):break
                 message=await self._extract_message(node)
                 if not message:continue
                 self.last_scan['readable']+=1
@@ -389,6 +313,7 @@ class WhatsAppBrowser:
                 day=service_day(stamp,int(os.environ.get('OI_NIGHT_CUTOFF_HOUR','0')))
                 signature=(group_name,sender,stamp.isoformat(),message)
                 if signature in self.seen:continue
+                if not await self._header_matches(chat_title):break
                 try:
                     reply=await self.client.send_report({'group_name':group_name,'service_date':day.isoformat(),
                         'event_at':stamp.isoformat(),'sender':sender,'message':message})
@@ -409,7 +334,7 @@ class WhatsAppBrowser:
                 LOG.warning('Message extraction error for %s: %s',group_name,type(exc).__name__)
         return imported
 
-    async def _catch_up_recent_history(self,group_name):
+    async def _catch_up_recent_history(self,group_name,chat_title):
         """Once-per-group bounded catch-up, drawn from desktop v3.0.0."""
         if os.environ.get('OI_HISTORY_CATCHUP','true').lower() in ('false','0','no'):return
         try:
@@ -419,6 +344,7 @@ class WhatsAppBrowser:
         cutoff=datetime.now().date()-timedelta(days=lookback)
         seen_windows=set()
         for _ in range(turns):
+            if not await self._header_matches(chat_title):break
             nodes=await self._message_nodes()
             if nodes is None:break
             oldest=None
@@ -449,7 +375,8 @@ class WhatsAppBrowser:
             meta=await self._extract_metadata(nodes.nth(0)) if await nodes.count() else None
             if meta in seen_windows:break
             seen_windows.add(meta)
-            await self._scan_active_chat(group_name)
+            await self._scan_active_chat(group_name,chat_title)
+        if not await self._header_matches(chat_title):return
         try:
             await self.page.evaluate("""() => {
               const msg=document.querySelector('#main [data-testid="msg-container"]');
@@ -467,7 +394,7 @@ class WhatsAppBrowser:
                         'candidates':0,'imported':0,'duplicates':0,'ignored':0,
                         'errors':0,'timestamp_errors':0,'api_errors':0}
         if not group_names:return 0
-        n=min(2,len(group_names));total=0
+        n=1;total=0
         for _ in range(n):
             configured=group_names[self.cursor%len(group_names)];self.cursor+=1
             # API sends the internal group label and the exact WhatsApp chat
@@ -475,6 +402,10 @@ class WhatsAppBrowser:
             group_name=configured['name'] if isinstance(configured,dict) else configured
             chat_title=(configured.get('whatsapp_title') or group_name) if isinstance(configured,dict) else group_name
             self.group=group_name
+            # Duplicate configured chat titles are ambiguous and must never be imported twice.
+            titles=[normalise_chat_title((g.get('whatsapp_title') or g['name']) if isinstance(g,dict) else g) for g in group_names]
+            if titles.count(normalise_chat_title(chat_title))!=1:
+                self.last_scan['missing']+=1;self.last_lookup['reason']='Duplicate configured group title; assign unique titles in Settings';continue
             try:
                 if not await self._click_group(chat_title):
                     self.last_scan['missing']+=1
@@ -486,9 +417,9 @@ class WhatsAppBrowser:
                 self.last_scan['located']+=1
                 # Always attribute reports to the INTERNAL group name. A
                 # differently named WhatsApp chat must never rename the group.
-                total+=await self._scan_active_chat(group_name)
+                total+=await self._scan_active_chat(group_name,chat_title)
                 if group_name not in self.groups_scanned:
-                    await self._catch_up_recent_history(group_name)
+                    await self._catch_up_recent_history(group_name,chat_title)
                     self.groups_scanned.add(group_name)
             except Exception as exc:
                 self.last_scan['errors']+=1

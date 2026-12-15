@@ -133,20 +133,37 @@ class WhatsAppBrowser:
             except Exception:pass
         return None
     async def _groups_filter(self):
-        """Only use WhatsApp's explicit Groups filter. Unknown UI fails closed."""
-        for scope in ('#side', '#pane-side'):
-            root=self.page.locator(scope)
-            for role in ('button','tab','radio'):
-                matches=root.get_by_role(role,name=re.compile(r'^Groups$',re.I))
-                for i in range(min(await matches.count(),3)):
-                    item=matches.nth(i)
-                    if await item.is_visible():return item
+        """Find the exact Groups control, including builds placing chips outside #side."""
+        selectors=(self.page.get_by_role('button',name=re.compile(r'^Groups$',re.I)),
+                   self.page.get_by_role('tab',name=re.compile(r'^Groups$',re.I)),
+                   self.page.get_by_role('radio',name=re.compile(r'^Groups$',re.I)),
+                   self.page.get_by_text('Groups',exact=True))
+        for matches in selectors:
+            for i in range(min(await matches.count(),12)):
+                item=matches.nth(i)
+                try:
+                    if not await item.is_visible():continue
+                    if await item.evaluate("""e=>{
+                      if(e.closest('#main,[role="dialog"],#pane-side'))return false;
+                      const c=e.closest('button,[role="button"],[role="tab"],[role="radio"], [aria-pressed],[aria-selected],[aria-checked]');
+                      if(!c)return false;
+                      const name=(c.getAttribute('aria-label')||c.textContent||'').trim();
+                      return /^groups$/i.test(name);
+                    }"""):return item
+                except Exception:continue
         return None
 
     async def _groups_filter_active(self):
         try:
             chip=await self._groups_filter()
-            return bool(chip is not None and await chip.evaluate("""e => ['aria-pressed','aria-selected','aria-checked'].some(k=>e.getAttribute(k)==='true') || ['active','checked','selected','on'].includes(e.getAttribute('data-state'))"""))
+            return bool(chip is not None and await chip.evaluate("""e=>{
+              const c=e.closest('button,[role="button"],[role="tab"],[role="radio"],[aria-pressed],[aria-selected],[aria-checked]')||e;
+              const selected=n=>!!n&&(['aria-pressed','aria-selected','aria-checked','data-selected','data-active'].some(k=>n.getAttribute(k)==='true')||['active','checked','selected','on'].includes(n.getAttribute('data-state'))||n.getAttribute('aria-current')==='true'||['selected','active','is-selected','is-active'].some(k=>n.classList.contains(k)));
+              // Some layouts put state on the label or its immediate wrapper.
+              const wrapper=c.parentElement;
+              const ownWrapper=wrapper&&/^groups$/i.test((wrapper.getAttribute('aria-label')||wrapper.textContent||'').trim());
+              return selected(c)||selected(e)||(ownWrapper&&selected(wrapper))||Array.from(c.querySelectorAll('[aria-pressed],[aria-selected],[aria-checked],[data-state],[data-selected],[data-active]')).some(selected);
+            }"""))
         except Exception:return False
 
     async def _select_groups_filter(self):
@@ -158,22 +175,20 @@ class WhatsAppBrowser:
                 for _ in range(12):
                     if await self._groups_filter_active():break
                     await asyncio.sleep(.2)
-                # Allow list rerender after filter change; never use global search.
                 await asyncio.sleep(.35)
             return await self._groups_filter_active()
         except Exception:return False
 
     async def _header_matches(self, group_name):
-        """Check the PRIMARY title and the active group-only filter, not arbitrary header text."""
-        if not await self._groups_filter_active():return False
+        """Verify primary chat title; selection must have been established separately."""
         try:
             title=await self.page.evaluate("""() => {
-              const header=document.querySelector('#main header, #main [role="banner"], #main [data-testid="conversation-header"]');
+              const header=document.querySelector('#main header, #main [role="banner"], #main [data-testid="conversation-header"], [data-testid="conversation-header"]');
               if(!header)return null;
-              const primary=header.querySelector('[data-testid="conversation-info-header"]');
-              const label=(primary && (primary.matches('span[title]')?primary:primary.querySelector('span[title]'))) || header.querySelector('span[title]');
+              const primary=header.querySelector('[data-testid="conversation-info-header"],[data-testid="conversation-header-title"]');
+              const label=(primary && (primary.matches('[title]')?primary:primary.querySelector('[title]'))) || header.querySelector('span[title]');
               if(label)return label.getAttribute('title');
-              const heading=header.querySelector('[role="heading"], h1, h2, [data-testid="conversation-info-header"] [dir="auto"]');
+              const heading=primary?.querySelector('[dir="auto"], [role="heading"], h1, h2')||primary||header.querySelector('[role="heading"], h1, h2, span[dir="auto"]');
               return heading?.textContent?.trim() || null;
             }""")
             self.last_lookup['header_labels_checked']=1 if title else 0
@@ -187,31 +202,67 @@ class WhatsAppBrowser:
             if asyncio.get_running_loop().time()>=until:return False
             await asyncio.sleep(.2)
 
-    async def _group_rows(self):
-        # Only primary chat-row titles, never message preview text or search results.
-        # Read visible group-filtered rows in one DOM call; do not click while enumerating.
-        if not await self._groups_filter_active():return []
-        return await self.page.evaluate("""() => {
-          const root=document.querySelector('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"]');
-          if(!root)return [];
-          const rows=Array.from(root.querySelectorAll('[role="row"], [role="listitem"], [data-testid="cell-frame-container"]'));
-          const out=[];
-          for(let i=0;i<rows.length;i++){
-            const row=rows[i];
-            // Avoid nested row duplicates. A real row owns one primary title.
-            if(row.querySelector('[role="row"], [role="listitem"], [data-testid="cell-frame-container"]'))continue;
-            const cell=row.querySelector('[data-testid="cell-frame-title"]');
-            const title=cell?(cell.getAttribute('title')||cell.querySelector('[title]')?.getAttribute('title')||cell.textContent?.trim()):row.querySelector('span[title]')?.getAttribute('title');
-            if(title)out.push({index:i,title});
-          }
-          return out;
-        }""")
+    # Shared DOM query for discovery and the final atomic validation/click.
+    # Explicit group evidence is accepted only from chat row identifiers or
+    # group-specific avatar markers, never from message preview text.
+    _ROWS_JS=r"""({target,filtered,click}) => {
+      const root=document.querySelector('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"], [data-testid="chat-list"], [aria-label="Chat list"], #side [role="grid"], #side [role="list"]');
+      if(!root)return {rows:[],reason:'chat list unavailable'};
+      const norm=s=>(s||'').normalize('NFKC').replace(/\p{Cf}/gu,'').trim().replace(/\s+/g,' ').toLocaleLowerCase('en-US');
+      const visible=e=>!!(e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden');
+      const rowSel='[role="row"], [role="listitem"], [data-testid="cell-frame-container"], [data-testid="chat-list-item"], [data-chat-id], [data-jid], [data-id]';
+      const fallbackRow='[role="gridcell"], [tabindex="0"], [tabindex="-1"]';
+      const labels=[...root.querySelectorAll('[data-testid="cell-frame-title"], [data-testid="chat-title"], span[title], [role="heading"], span[dir="auto"]')];
+      const entries=[];const seen=new Set();
+      for(const label of labels){
+        if(!visible(label))continue;
+        // Use the row's first primary title, not last-message labels.
+        const row=label.closest('[role="row"], [role="listitem"], [data-testid="chat-list-item"]')||label.closest(rowSel)||label.closest(fallbackRow);
+        if(!row||row===root||!root.contains(row)||row===label)continue;
+        const scope=row;
+        const primary=scope.querySelector('[data-testid="cell-frame-title"], [data-testid="chat-title"]')||scope.querySelector('span[title], [role="heading"], span[dir="auto"]');
+        if(!primary||!visible(primary)||seen.has(primary))continue;
+        seen.add(primary);
+        const title=primary.getAttribute('title')||primary.querySelector('[title]')?.getAttribute('title')||primary.textContent?.trim();
+        if(!title)continue;
+        const ids=[scope.getAttribute('data-id'),scope.getAttribute('data-chat-id'),scope.getAttribute('data-jid')];
+        // Walk only the label-to-chat-row ancestry, not descendant message content.
+        for(let p=primary;p&&p!==root;p=p.parentElement){
+          for(const k of ['data-id','data-chat-id','data-jid'])ids.push(p.getAttribute(k));
+          if(p===scope)break;
+        }
+        const groupId=ids.find(v=>v&&/@g\.us$/i.test(v.trim()));
+        const privateId=ids.some(v=>v&&/@(?:c\.us|s\.whatsapp\.net|lid)$/i.test(v.trim()));
+        const avatar=scope!==label&&scope.querySelector('[data-icon="default-group"], [data-testid="default-group"], [data-icon="group-avatar"], [data-testid="group-avatar"]');
+        const explicit=!!(groupId||avatar)&&!privateId;
+        // A primary title in a verified group row or positively identified group is required.
+        const primaryKnown=primary.matches('[data-testid="cell-frame-title"],[data-testid="chat-title"],span[title],[role="heading"],span[dir="auto"]');
+        const eligible=!privateId&&(explicit||(filtered&&primaryKnown));
+        entries.push({title,eligible,explicit,primary,scope});
+      }
+      const hits=entries.filter(r=>norm(r.title)===target&&r.eligible);
+      if(click&&hits.length===1){
+        const e=hits[0];
+        // Identify the unique eligible title immediately before the pointer click.
+        // Mark only the verified title, then Playwright uses a real pointer
+        // click. React layouts may listen for pointer events rather than click().
+        root.querySelectorAll('[data-railops-verified-target]').forEach(x=>x.removeAttribute('data-railops-verified-target'));
+        e.primary.setAttribute('data-railops-verified-target','yes');
+        return {rows:entries.map(({title,eligible,explicit})=>({title,eligible,explicit})),clicked:true,explicit:e.explicit};
+      }
+      return {rows:entries.map(({title,eligible,explicit})=>({title,eligible,explicit})),clicked:false};
+    }"""
+
+    async def _group_rows(self, group_name, filtered, click=False):
+        return await self.page.evaluate(self._ROWS_JS,{'target':normalise_chat_title(group_name),'filtered':filtered,'click':click})
 
     async def _scroll_group_list(self, reset=False):
         return await self.page.evaluate("""reset => {
-          const root=document.querySelector('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"]');
+          const root=document.querySelector('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"], [data-testid="chat-list"], [aria-label="Chat list"], #side [role="grid"], #side [role="list"]');
           if(!root)return false;
-          let scroller=[root,...root.querySelectorAll('div')].find(e=>e.clientHeight>80&&e.scrollHeight>e.clientHeight+10&&['auto','scroll'].includes(getComputedStyle(e).overflowY));
+          const candidates=[root,...root.querySelectorAll('div')];
+          for(let p=root.parentElement;p&&p.id!=='app';p=p.parentElement)candidates.push(p);
+          let scroller=candidates.find(e=>e.clientHeight>80&&e.scrollHeight>e.clientHeight+10&&['auto','scroll','overlay'].includes(getComputedStyle(e).overflowY));
           if(!scroller)return false;
           const old=scroller.scrollTop;
           scroller.scrollTop=reset?0:Math.min(scroller.scrollHeight-scroller.clientHeight,old+Math.max(100,scroller.clientHeight*.75));
@@ -221,39 +272,57 @@ class WhatsAppBrowser:
     async def _click_group(self, group_name):
         self.verified_title=None
         self.last_lookup={'reason':'not found','search_available':False,'exact_list_hits':0,'opened_unverified':0,'clicks':0,'header_labels_checked':0,'search_attempted':False}
-        if not await self._select_groups_filter():
-            self.last_lookup['reason']='Groups-only filter unavailable or not confirmed; no chats opened'
-            return False
         target=normalise_chat_title(group_name)
         if not target:return False
         try:
+            filtered=await self._select_groups_filter()
+            # The filter may be missing or use unsupported state markup. In
+            # that case accept only positive group identity visible in a row.
+            # Never fall back to a global search, Enter, or arbitrary contact.
             if await self._scroll_group_list(reset=True):await asyncio.sleep(.2)
+            observed=False
             for _ in range(64):
-                if not await self._groups_filter_active():
-                    self.last_lookup['reason']='Groups filter lost; no chats opened';return False
-                rows=await self._group_rows()
-                matches=[r for r in rows if normalise_chat_title(r['title'])==target]
-                self.last_lookup['exact_list_hits']=len(matches)
-                if len(matches)>1:
+                confirmed=filtered and await self._groups_filter_active()
+                result=await self._group_rows(group_name,confirmed)
+                matching=[r for r in result['rows'] if normalise_chat_title(r['title'])==target]
+                observed=observed or bool(matching)
+                hits=[r for r in matching if r['eligible']]
+                self.last_lookup['exact_list_hits']=len(hits)
+                if len(hits)>1:
                     self.last_lookup['reason']='Ambiguous group title; configure a unique exact title';return False
-                if matches:
-                    root=self.page.locator('#pane-side, #side [data-testid="chat-list"], #side [aria-label="Chat list"]').first
-                    row=root.locator('[role="row"], [role="listitem"], [data-testid="cell-frame-container"]').nth(matches[0]['index'])
-                    # Recheck the actual target immediately before clicking in case virtualized rows changed.
-                    actual=await row.evaluate("""r=>{const c=r.querySelector('[data-testid="cell-frame-title"]');return c?(c.getAttribute('title')||c.querySelector('[title]')?.getAttribute('title')||c.textContent?.trim()):r.querySelector('span[title]')?.getAttribute('title')}""")
-                    if normalise_chat_title(actual)!=target or not await self._groups_filter_active():
+                if hits:
+                    confirmed=confirmed and await self._groups_filter_active()
+                    result=await self._group_rows(group_name,confirmed,click=True)
+                    if not result.get('clicked'):
                         self.last_lookup['reason']='Group row changed; retry next cycle';return False
-                    await row.click(timeout=2500);self.last_lookup['clicks']+=1
-                    await asyncio.sleep(.25)
+                    handle=await self.page.locator('[data-railops-verified-target="yes"]').element_handle(timeout=1200)
+                    if handle is None:
+                        self.last_lookup['reason']='Group row disappeared before click';return False
+                    try:
+                        label=await handle.evaluate("e=>e.getAttribute('title')||e.querySelector('[title]')?.getAttribute('title')||e.textContent?.trim()")
+                        if normalise_chat_title(label)!=target or not await handle.is_visible():
+                            self.last_lookup['reason']='Group title changed before click';return False
+                        if not result.get('explicit') and not await self._groups_filter_active():
+                            self.last_lookup['reason']='Groups filter changed before click';return False
+                        await handle.click(timeout=2500)
+                    finally:
+                        try:await handle.evaluate("e=>e.removeAttribute('data-railops-verified-target')")
+                        except Exception:pass
+                        await handle.dispose()
+                    self.last_lookup['clicks']+=1
+                    await asyncio.sleep(.35)
                     if await self._verify_header_after_click(group_name):
                         self.verified_title=target
-                        self.last_lookup['reason']='verified exact group title in Groups filter';return True
-                    self.last_lookup['opened_unverified']+=1;self.last_lookup['reason']='Group header could not be verified';return False
+                        self.last_lookup['reason']='verified group row identity' if result.get('explicit') else 'verified exact title in Groups filter'
+                        return True
+                    self.last_lookup['opened_unverified']+=1;self.last_lookup['reason']='Opened group but header title could not be verified';return False
                 if not await self._scroll_group_list():break
                 await asyncio.sleep(.18)
-            self.last_lookup['reason']='Exact configured title not found in Groups filter'
-        except Exception:
-            self.last_lookup['reason']='Group-only lookup failed; retry next cycle'
+            self.last_lookup['reason']=('Exact title found but group identity not verified' if observed else 'Configured group title not found in chat list')
+            if not filtered:self.last_lookup['reason']+='; Groups filter state unavailable'
+        except Exception as exc:
+            self.last_lookup['reason']='Group lookup failed: '+type(exc).__name__
+            LOG.warning('Group lookup failed for configured title: %s',type(exc).__name__)
         return False
 
     async def _message_nodes(self):

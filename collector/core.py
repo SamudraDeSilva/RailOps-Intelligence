@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 import re
 import os
+from .shortages import reported_shortage
 
 TZ = ZoneInfo('Europe/London')
 METRIC_PATTERNS = (
@@ -21,7 +22,7 @@ METRIC_PATTERNS = (
 )
 
 def is_operational_message(message: str) -> bool:
-    return any(re.search(p, ' '.join(message.split()), re.IGNORECASE) for p in METRIC_PATTERNS)
+    return reported_shortage(message) is not None or any(re.search(p, ' '.join(message.split()), re.IGNORECASE) for p in METRIC_PATTERNS)
 
 def parse_wa_metadata(raw: str, now: datetime | None = None, date_order: str = 'MDY') -> tuple[datetime, str]:
     """Read WhatsApp's [time, date] prefix and sender, never guess ambiguous dates.

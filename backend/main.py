@@ -23,7 +23,7 @@ from .database import db_session, init_db, SessionLocal
 from .models import UserRoleAssignment, Group, User, Attendance, StaffingPlan, ChangeEntry, Alert, Audit, LoginSession, ReportArtifact, MonitorConnector, MonitorEvent, DeletedAttendanceFingerprint, Worker, CrewShift, PPEStore, PPERequest, utcnow
 from .security import current_user, require_role, check_login, new_session, COOKIE, CSRF_COOKIE, sha, create_user, change_password_with_recovery, revoke_user_sessions, admin_reset_credentials
 from .permissions import require_permission, require_any_permission, effective_permissions, ROLE_DEFAULTS, PERMISSION_LABELS, ADMIN_ONLY_CAPABILITIES, validate_permissions, DEPENDENCIES
-from .logic import ROLES, LABELS, extract_metrics, fingerprint, dashboard, read_groups, plan_for, scope_rows, calculate_one, reports_for
+from .logic import ROLES, LABELS, extract_metrics, fingerprint, dashboard, read_groups, plan_for, scope_rows, calculate_one, reports_for, report_candidates, report_kind, reported_shortage
 from .reports import pdf_bytes, html_bytes, csv_bytes
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -88,7 +88,10 @@ class AttendancePayload(BaseModel):
     spl:int | None=Field(default=None,ge=0,le=100000);pl:int | None=Field(default=None,ge=0,le=100000)
     near_miss:int | None=Field(default=None,ge=0,le=100000);late:int | None=Field(default=None,ge=0,le=100000)
     no_shows:int | None=Field(default=None,ge=0,le=100000)
-class LinkPayload(BaseModel):report_id:int;expected_revision:int=Field(ge=0)
+class LinkPayload(BaseModel):
+    report_id:int;expected_revision:int=Field(ge=0)
+    kind:Literal['attendance','shortage']='attendance'
+    expected_candidate_max_id:int | None=Field(default=None,ge=0)
 class UserPayload(BaseModel):username:str;password:str;role:Literal['admin','manager','operator','viewer']='operator';permissions:list[str] | None=None
 class UserRoleUpdate(BaseModel):role:Literal['admin','manager','operator','viewer']
 class UserPermissionsUpdate(BaseModel):permissions:list[str] | None=None
@@ -123,7 +126,7 @@ def _row_user(u):
 
 def _row_group(g):return {'id':g.id,'name':g.name,'active':g.active,'whatsapp_title':g.whatsapp_title}
 def _row_plan(x):return {'id':x.id,'group_id':x.group_id,'effective_from':x.effective_from.isoformat(), **{k:getattr(x,k) for k in ROLES}}
-def _row_attendance(x):return {'id':x.id,'group_id':x.group_id,'service_date':x.service_date.isoformat(),'event_at':x.event_at.isoformat(), 'sender':x.sender,'origin':x.origin, **{k:getattr(x,k) for k in [*ROLES,'near_miss','late','no_shows']}}
+def _row_attendance(x):return {'id':x.id,'group_id':x.group_id,'service_date':x.service_date.isoformat(),'event_at':x.event_at.isoformat(), 'sender':x.sender,'origin':x.origin,'reported_shortage':reported_shortage(x.message),'report_kind':report_kind(x), **{k:getattr(x,k) for k in [*ROLES,'near_miss','late','no_shows']}}
 
 @app.get('/api/health')
 def health():return {'status':'ok','application':'RailOps Intelligence','build':'railops-'+CURRENT_RELEASE.split('-')[0],
@@ -364,21 +367,32 @@ def list_entries(service_date:date | None=None,start:date | None=None,end:date |
 def link_attendance(group_id:int,service_date:date,body:LinkPayload,user=Depends(require_permission('confirm_attendance')),db:Session=Depends(db_session)):
     report=db.get(Attendance,body.report_id)
     if not report or (report.group_id,report.service_date)!=(group_id,service_date):raise HTTPException(400,'Report does not belong to selected group/service date')
+    candidates=report_candidates(reports_for(db,group_id,service_date),body.kind)
+    latest=max((r.id for r in candidates),default=0)
+    if report.id not in {r.id for r in candidates}:raise HTTPException(400,'Report is not a candidate for this source type')
+    if body.expected_candidate_max_id is not None and body.expected_candidate_max_id!=latest:raise HTTPException(409,'New report arrived; refresh the review list first')
+    field,watermark=('final_report_id','reviewed_through_report_id') if body.kind=='attendance' else ('final_shortage_report_id','reviewed_shortage_through_id')
     record=db.scalar(select(ChangeEntry).where(ChangeEntry.group_id==group_id,ChangeEntry.service_date==service_date))
     rev=record.revision if record else 0
     if rev!=body.expected_revision:raise HTTPException(409,'Entry changed, refresh first')
-    previous_report=record.final_report_id if record else None
+    previous_report=getattr(record,field) if record else None
     if not record:
-        record=ChangeEntry(group_id=group_id,service_date=service_date,revision=1,final_report_id=report.id,updated_at=utcnow(),updated_by=user.id)
+        record=ChangeEntry(group_id=group_id,service_date=service_date,revision=1,updated_at=utcnow(),updated_by=user.id,**{field:report.id,watermark:latest})
         db.add(record)
         try:db.flush()
         except IntegrityError:db.rollback();raise HTTPException(409,'Another user created this entry. Refresh first.')
     else:
-        result=db.execute(update(ChangeEntry).where(ChangeEntry.id==record.id,ChangeEntry.revision==rev).values(final_report_id=report.id,revision=rev+1,updated_at=utcnow(),updated_by=user.id))
+        result=db.execute(update(ChangeEntry).where(ChangeEntry.id==record.id,ChangeEntry.revision==rev).values(revision=rev+1,updated_at=utcnow(),updated_by=user.id,**{field:report.id,watermark:latest}))
         if result.rowcount!=1:db.rollback();raise HTTPException(409,'Entry changed simultaneously. Refresh first')
         db.refresh(record)
-    log(db,user,'ATTENDANCE_LINKED','changes',record.id,report.id,before={'final_report_id':previous_report},after={'final_report_id':report.id});db.commit()
+    log(db,user,'ATTENDANCE_LINKED','changes',record.id,report.id,before={field:previous_report},after={field:report.id,watermark:latest});db.commit()
     return {'linked_report_id':report.id,'revision':record.revision}
+
+@app.get('/api/attendance/review')
+def attendance_review(group_id:int,service_date:date,user=Depends(require_permission('view_exceptions')),db:Session=Depends(db_session)):
+    g=db.get(Group,group_id)
+    if not g:raise HTTPException(404,'Unknown group')
+    return {'item':calculate_one(db,g,service_date),'reports':[_row_attendance(r) for r in reports_for(db,group_id,service_date)]}
 
 @app.get('/api/attendance/source-summary')
 def attendance_source_summary(start:date,end:date,group_id:int | None=None,user=Depends(require_permission('view_dashboard')),db:Session=Depends(db_session)):
@@ -524,6 +538,11 @@ def delete_operational_day(group_id:int,service_date:date,user=Depends(require_r
 def dashboard_api(start:date,end:date,group_id:int | None=None,user=Depends(require_permission('view_dashboard')),db:Session=Depends(db_session)):
     if end<start or (end-start).days>366:raise HTTPException(400,'Choose a valid range of 367 days or less')
     return dashboard(db,start,end,group_id)
+
+@app.get('/api/exceptions/reviews')
+def exception_reviews(start:date,end:date,group_id:int | None=None,user=Depends(require_permission('view_exceptions')),db:Session=Depends(db_session)):
+    if end<start or (end-start).days>366:raise HTTPException(400,'Choose a valid range of 367 days or less')
+    return [r for r in scope_rows(db,start,end,group_id) if r['provisional'] or r['shortage_conflict']]
 
 @app.get('/api/exceptions')
 def exceptions_api(service_date:date,user=Depends(require_permission('view_exceptions')),db:Session=Depends(db_session)):

@@ -83,7 +83,7 @@ def safe_csv_value(x):
     return s
 
 def csv_bytes(data):
-    out=io.StringIO();fields=['service_date','group','before_count','after_count','no_shows','required','actual','shortage','status','reason']
+    out=io.StringIO();fields=['service_date','group','before_count','after_count','no_shows','required','actual','shortage','status','reason','reported_shortage','calculated_shortage','shortage_source','shortage_conflict']
     writer=csv.DictWriter(out,fieldnames=fields,extrasaction='ignore');writer.writeheader()
     for row in data['rows']:
         writer.writerow({x:safe_csv_value(row.get(x)) for x in fields})
@@ -94,7 +94,7 @@ def html_bytes(data):
     t=data['totals']; rows=data['rows'];groups=data['groups'];generated=datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
     def strip(t):return escape(str(t))
     cards=''.join(f'<div class="k"><small>{strip(lbl)}</small><strong>{strip(v)}</strong></div>' for lbl,v in [
-        ('Groups',t['groups']),('Attendance reports',t['attendance_reports']),('Provisional group-days',t.get('provisional',0)),('Changes before 15:00',t['before']),('Changes after 15:00',t['after']),('Reported no-shows',t['no_shows']),('Calculated shortage',t['shortage']),('Pending group-days',t['pending']),('Near misses reported',t['near_miss'])])
+        ('Groups',t['groups']),('Attendance reports',t['attendance_reports']),('Provisional group-days',t.get('provisional',0)),('Changes before 15:00',t['before']),('Changes after 15:00',t['after']),('Reported no-shows',t['no_shows']),('Staffing shortage',t['shortage']),('Pending group-days',t['pending']),('Near misses reported',t['near_miss'])])
     def bars(items,title,key):
         maximum=max([x.get(key,0) for x in items] or [1]) or 1
         return '<section><h2>'+strip(title)+'</h2><div style="max-height:680px;overflow-y:auto">'+''.join('<div class="bar"><span>'+strip(x.get('group',''))+'</span><div><i style="width:'+str(max(0,round(100*x.get(key,0)/maximum)))+'%"></i></div><b>'+strip(x.get(key,0))+'</b></div>' for x in items)+'</div></section>'

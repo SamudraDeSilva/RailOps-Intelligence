@@ -53,6 +53,9 @@ def init_db():
             conn.execute(text('ALTER TABLE users ADD COLUMN permissions_json TEXT'))
         if 'language' not in user_cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN language VARCHAR(8) NOT NULL DEFAULT 'en'"))
+        entry_cols={c['name'] for c in inspect(conn).get_columns('change_entries')}
+        for name in ('reviewed_through_report_id','final_shortage_report_id','reviewed_shortage_through_id'):
+            if name not in entry_cols:conn.execute(text(f'ALTER TABLE change_entries ADD COLUMN {name} INTEGER'))
         audit_cols={c['name'] for c in inspect(conn).get_columns('audit_events')}
         report_cols={c['name'] for c in inspect(conn).get_columns('report_artifacts')}
         if 'invalidated_at' not in report_cols:

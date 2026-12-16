@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sys
 
-SERVICE = 'uk.railops.intelligence.collector.pairing.1.0.5'
+SERVICE = 'uk.railops.intelligence.collector.pairing.1.0.6'
 ACCOUNT = 'operational-intelligence-local-user'
 
 

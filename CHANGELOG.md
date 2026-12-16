@@ -2,6 +2,17 @@
 
 All notable changes to RailOps Intelligence will be documented in this file.
 
+## [1.0.6] - Staffing exception reconciliation and shortage recognition
+
+### Added and changed
+
+- Recognise explicit shortage totals, including zero, in operational messages; do not infer no-shows from shortages.
+- Separate attendance and shortage-only submissions, retain independent selected sources and flag competing submissions or conflicting totals.
+- Add period-wide review and candidate/revision checks; add nullable reconciliation fields through additive schema changes.
+- Extend executive report commentary and CSV export with shortage provenance; retain prior reporting and dashboard features.
+- Retain the v1.0.5 verified group lookup and single-group rotation instead of adopting the archived search-based collector and port regression. Exclude compiled caches and company logos.
+- Preserve neutral branding, licensing, security exclusions and isolated version-specific installers. No automatic migration.
+
 ## [1.0.5] - Collector compatibility and diagnostics
 
 ### Added and changed

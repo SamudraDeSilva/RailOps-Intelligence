@@ -10,6 +10,7 @@ from collections import defaultdict
 from bisect import bisect_right
 from sqlalchemy import select, and_
 from .models import Group, StaffingPlan, Attendance, ChangeEntry
+from collector.shortages import reported_shortage
 
 ROLES = ('t002_t003','pwt','spl','pl')
 LABELS = {'t002_t003':'T002/T003','pwt':'PWT','spl':'SPL','pl':'PL'}
@@ -27,6 +28,7 @@ def extract_metrics(message):
     for key,pat in pats.items():
         m = re.search(pat,text,re.I)
         out[key] = int(m.group(1)) if m else None
+    out['reported_shortage']=reported_shortage(message)
     return out
 
 def fingerprint(group_id,service_day,event_at,sender,message):
@@ -53,54 +55,78 @@ def calculate_one(db,group,day):
     reports=reports_for(db,group.id,day)
     return calculate_loaded(group,day,plan,entry,reports)
 
+def report_kind(report):
+    if any(getattr(report,k,None) is not None for k in ROLES):return 'attendance'
+    if reported_shortage(report.message) is not None:return 'shortage'
+    return 'supplemental'
+
+def report_candidates(reports,kind):
+    return [r for r in reports if report_kind(r)==kind]
+
+def _select_candidate(candidates,entry,selected_field,reviewed_field):
+    selected=getattr(entry,selected_field,None) if entry else None
+    explicit=next((r for r in candidates if r.id==selected),None)
+    cutoff=(getattr(entry,reviewed_field,None) or selected or 0) if entry else 0
+    # Existing confirmations stay selected; later distinct submissions reopen review.
+    needs=bool(len(candidates)>1 and (explicit is None or any(r.id>cutoff for r in candidates)))
+    return explicit or (candidates[0] if candidates else None), needs, explicit
+
 def calculate_loaded(group,day,plan,entry,reports):
-    """Same business rules, independent of database round trips."""
-    snapshot=None
-    if entry and entry.final_report_id:
-        snapshot=next((r for r in reports if r.id==entry.final_report_id),None)
-    elif reports:
-        # One report is unambiguous. When several reports exist, show the
-        # newest version PROVISIONALLY instead of hiding all imported values.
-        # Never add report versions together; an explicit link still wins.
-        snapshot=reports[0]
-    provisional=bool(len(reports)>1 and not (entry and entry.final_report_id))
+    """One selected staffing snapshot and one independent shortage-only source per group/day."""
+    attendance=report_candidates(reports,'attendance'); standalone=report_candidates(reports,'shortage')
+    snapshot,attendance_review,explicit=_select_candidate(attendance,entry,'final_report_id','reviewed_through_report_id')
+    shortage_record,shortage_review,shortage_explicit=_select_candidate(standalone,entry,'final_shortage_report_id','reviewed_shortage_through_id')
+    source=snapshot or shortage_record or (reports[0] if reports else None)
+    def metric(k):
+        # Preserve metrics on the chosen staffing submission. Independent safety-only
+        # messages can supply missing metrics, but never an unselected staffing version.
+        if source and getattr(source,k,None) is not None:return getattr(source,k)
+        return next((getattr(r,k) for r in reports if report_kind(r)=='supplemental' and getattr(r,k,None) is not None),None)
+    reported_attendance=reported_shortage(snapshot.message) if snapshot else None
+    reported_separate=reported_shortage(shortage_record.message) if shortage_record else None
+    reported=reported_attendance if reported_attendance is not None else reported_separate
+    report_source=snapshot if reported_attendance is not None else shortage_record
+    provisional=attendance_review or shortage_review
     item={'group_id':group.id,'group':group.name,'service_date':day.isoformat(),
-          'before_count':entry.before_count if entry else None,
-          'after_count':entry.after_count if entry else None,
-          'revision':entry.revision if entry else 0,
-          'report_id':snapshot.id if snapshot else None,
-          'report_count':len(reports),'provisional':provisional,'selection_source':('provisional_latest' if provisional else ('explicit' if entry and entry.final_report_id else 'single' if snapshot else 'none')),
-          'no_shows':snapshot.no_shows if snapshot else None,
-          'near_miss':snapshot.near_miss if snapshot else None,
-          'late':snapshot.late if snapshot else None,
-          'status':'Pending','reason':'','required':None,'actual':None,'shortage':None,
-          'roles':[]}
-    # Source metrics are report facts. They must appear even when the
-    # administrator has not configured a staffing requirement yet.
-    if snapshot:
-        item.update(report_id=snapshot.id, no_shows=snapshot.no_shows,
-                    near_miss=snapshot.near_miss, late=snapshot.late)
-    if not plan:
-        item['reason']='No staffing plan effective for this service date'
-        return item
-    item['required'] = sum(getattr(plan,x) for x in ROLES)
-    if not snapshot:
-        item['reason']='Choose final attendance report' if len(reports)>1 or (entry and entry.final_report_id) else 'Awaiting final attendance'
-        return item
-    missing=[LABELS[k] for k in ROLES if getattr(plan,k)>0 and getattr(snapshot,k) is None]
-    if missing:
-        item['reason']='Missing actual staffing by role: '+', '.join(missing)
-        return item
-    items=[]
-    for k in ROLES:
-        required=getattr(plan,k)
-        actual=getattr(snapshot,k) or 0
-        items.append({'role':LABELS[k], 'key':k,'required':required,'actual':actual,
-                     'shortage':max(0,required-actual),'surplus':max(0,actual-required)})
-    item.update(roles=items,actual=sum(x['actual'] for x in items),
-                shortage=sum(x['shortage'] for x in items),
-                status='Provisional' if provisional else 'Complete' if entry and entry.before_count is not None and entry.after_count is not None else 'Attendance',
-                reason='Both change counts recorded' if entry and entry.before_count is not None and entry.after_count is not None else 'Awaiting one or both change counts')
+          'before_count':entry.before_count if entry else None,'after_count':entry.after_count if entry else None,
+          'revision':entry.revision if entry else 0,'report_id':source.id if source else None,
+          'report_count':len(reports),'candidate_count':len(attendance),'shortage_candidate_count':len(standalone),
+          'candidate_max_id':max((r.id for r in attendance),default=0),'shortage_candidate_max_id':max((r.id for r in standalone),default=0),
+          'selected_report_id':explicit.id if explicit else None,'selected_shortage_report_id':shortage_explicit.id if shortage_explicit else None,
+          'active_attendance_report_id':snapshot.id if snapshot else None,'active_shortage_report_id':shortage_record.id if shortage_record else None,
+          'attendance_review':attendance_review,'shortage_review':shortage_review,'provisional':provisional,
+          'selection_source':('review' if provisional else 'explicit' if explicit else 'single' if snapshot else 'none'),
+          'no_shows':metric('no_shows'),'near_miss':metric('near_miss'),'late':metric('late'),
+          'status':'Pending','reason':'','required':sum(getattr(plan,k) for k in ROLES) if plan else None,
+          'actual':None,'shortage':None,'roles':[],'reported_shortage':reported,'calculated_shortage':None,
+          'shortage_source':None,'shortage_report_id':report_source.id if report_source else None,'shortage_conflict':False}
+    if snapshot and all(getattr(snapshot,k) is not None for k in ROLES):item['actual']=sum(getattr(snapshot,k) for k in ROLES)
+    missing=[]
+    if plan and snapshot:
+        missing=[LABELS[k] for k in ROLES if getattr(plan,k)>0 and getattr(snapshot,k) is None]
+        if not missing:
+            items=[]
+            for k in ROLES:
+                required=getattr(plan,k);actual=getattr(snapshot,k)
+                # An unreported role with zero required is not an observed actual.
+                items.append({'role':LABELS[k],'key':k,'required':required,'actual':actual,
+                              'shortage':max(0,required-(actual or 0)),'surplus':max(0,(actual or 0)-required)})
+            item.update(roles=items,calculated_shortage=sum(x['shortage'] for x in items))
+    calculated=item['calculated_shortage']
+    conflict=(reported is not None and calculated is not None and reported!=calculated) or (reported_attendance is not None and reported_separate is not None and reported_attendance!=reported_separate)
+    item['shortage_conflict']=conflict
+    if reported is not None:item.update(shortage=reported,shortage_source='reported')
+    elif calculated is not None:item.update(shortage=calculated,shortage_source='calculated')
+    changes_complete=bool(entry and entry.before_count is not None and entry.after_count is not None)
+    if provisional:item.update(status='Provisional',reason='Multiple distinct submissions require selection; only one version per source is counted')
+    elif conflict:item.update(status='Review',reason='Reported shortage differs from calculated or separately reported total; inspect source and staffing plan')
+    elif item['shortage'] is not None:
+        if reported is not None and calculated is None:item.update(status='Reported',reason='Explicit shortage captured; role-level calculation unavailable')
+        else:item.update(status='Complete' if changes_complete else 'Attendance',reason='Both change counts recorded' if changes_complete else 'Awaiting one or both manual change counts')
+    elif not plan:item['reason']='No staffing plan effective for this service date; no explicit shortage total'
+    elif not snapshot:item['reason']='Awaiting attendance or explicit shortage total'
+    elif missing:item['reason']='Missing actual staffing by role: '+', '.join(missing)
+    item['pending']=bool(item['shortage'] is None or provisional or conflict)
     return item
 
 def load_scope(db, start, end, group_id=None):
@@ -147,7 +173,7 @@ def dashboard(db,start,end,group_id=None):
                 val=row[field];st[out]+=val;
                 if out!='no_shows':day[out]+=val
                 known[out]+=1
-        if row['shortage'] is None or row['provisional']: st['pending']+=1
+        if row['pending']: st['pending']+=1
         if row['report_id'] is not None:
             st['reports']+=1
             for field in ('near_miss','late'):
@@ -168,10 +194,12 @@ def dashboard(db,start,end,group_id=None):
         for k in ROLES:
             v=getattr(r,k) or 0
             attendance_by_group[gn][k]+=v;all_by_role[k]+=v
-        if r.near_miss is not None:miss_share[gn]+=r.near_miss
+        if row['near_miss'] is not None:miss_share[gn]+=row['near_miss']
     totals={key:sum(x[key] for x in all_group_stats.values()) for key in ('before','after','shortage','near_miss','late','no_shows','pending')}
     totals.update(groups=len(groups),attendance_reports=len(reports),
                   provisional=sum(bool(r['provisional']) for r in rows),
+                  reported_shortage_days=sum(r['shortage_source']=='reported' for r in rows),
+                  shortage_conflicts=sum(bool(r['shortage_conflict']) for r in rows),
                   entries=len(rows),known=known,
                   pending=totals['pending'])
     return {'start':start.isoformat(),'end':end.isoformat(),'totals':totals,

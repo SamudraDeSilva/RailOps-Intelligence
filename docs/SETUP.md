@@ -1,4 +1,4 @@
-# Local setup and validation - v1.0.5
+# Local setup and validation - v1.0.6
 
 ## Requirements
 
@@ -15,7 +15,7 @@
 
 ## Local storage and isolation
 
-Windows: `%LOCALAPPDATA%\RailOps Intelligence\v1.0.5`. macOS: `~/Library/Application Support/RailOps Intelligence/v1.0.5`. Each archived release creates a separate workspace and account set. No automatic migration or in-place upgrade of a previous release is supported by these retrospective installers. Stop any earlier edition before launching another because they share port 8011. Do not copy live data or reuse a separate organisation's database. Back up existing installations independently.
+Windows: `%LOCALAPPDATA%\RailOps Intelligence\v1.0.6`. macOS: `~/Library/Application Support/RailOps Intelligence/v1.0.6`. Each archived release creates a separate workspace and account set. No automatic migration or in-place upgrade of a previous release is supported by these retrospective installers. Stop any earlier edition before launching another because they share port 8011. Do not copy live data or reuse a separate organisation's database. Back up existing installations independently.
 
 ## Source setup
 
@@ -23,4 +23,4 @@ Extract the source to a dedicated working folder named `runtime` inside a new te
 
 ## Acceptance
 
-Test first-run accounts, permissions, filters, reporting, and database creation with synthetic data. For collection verify authorised group identification, pairing, and duplicate/exception handling. Native Windows/macOS launch, dependency downloads, live WhatsApp/browser flows and actual Neon connectivity remain unverified for these repackaged builds. Local launcher accounts are not OS-level or cross-device security. Keep manual checks for staffing and safety decisions.
+Test first-run accounts, permissions, filters, reporting, and database creation with synthetic data. Verify reported and calculated shortage totals, independent source selections, review conflicts and stale candidate rejection. For collection verify authorised group identification, pairing, and duplicate/exception handling. Native Windows/macOS launch, dependency downloads, live WhatsApp/browser flows and actual Neon connectivity remain unverified for these repackaged builds. Local launcher accounts are not OS-level or cross-device security. Keep manual checks for staffing and safety decisions.

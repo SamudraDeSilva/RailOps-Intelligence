@@ -2,6 +2,14 @@
 
 All notable changes to RailOps Intelligence will be documented in this file.
 
+## [v1.0.7] - Production pilot
+
+### Added and changed
+
+- Add verified SQLite backups, offline restore and code rollback.
+- Add reconciliation and coverage diagnostics and bounded process recovery.
+- Regenerate invalidated reports in the reporting library.
+
 ## [1.0.6] - Staffing exception reconciliation and shortage recognition
 
 ### Added and changed

@@ -2,7 +2,7 @@
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-![Version](https://img.shields.io/badge/version-1.0.6-087e72)
+![Version](https://img.shields.io/badge/version-1.0.7-087e72)
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13-3776AB)
 ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688)
 ![Database](https://img.shields.io/badge/database-SQLite-003B57)
@@ -12,7 +12,7 @@
 **A railway-focused operational intelligence and workforce analytics platform**
 
 `Python` · `FastAPI` · `JavaScript` · `SQLite` · `Playwright`  
-**v1.0.6 - Staffing exception reconciliation and shortage recognition**
+**v1.0.7 - Production pilot assurance**
 
 ## Overview
 
@@ -20,9 +20,19 @@ RailOps Intelligence brings workforce reporting, operational change management, 
 
 The platform combines structured data entry, CSV import and optional authorised message collection with deterministic analytical rules, effective-dated staffing requirements, controlled access and auditable operational records. Its desktop launcher manages the local application lifecycle; the application itself runs as a web service on the user's computer.
 
-Version 1.0.6 builds on v1.0.5 collector compatibility, v1.0.4 dashboard persistence and group rotation, v1.0.3 executive reporting and theme management, the v1.0.2 railway-themed login and the v1.0.1 coordinated launcher and collector foundation. It is a development preview, not a production-certified or cloud-hosted SaaS release.
+Version 1.0.7 builds on v1.0.6 staffing reconciliation and v1.0.5 collector compatibility, v1.0.4 dashboard persistence and group rotation, v1.0.3 executive reporting and theme management, the v1.0.2 railway-themed login and the v1.0.1 coordinated launcher and collector foundation. It is a development preview, not a production-certified or cloud-hosted SaaS release.
 
-## What's new in v1.0.6
+## What's new in v1.0.7
+
+- Verify local SQLite snapshots and provide offline restore with session revocation.
+- Add reporting coverage and internal reconciliation checks to System Health.
+- Regenerate invalidated reports using their original scope.
+- Add bounded process recovery and local diagnostic logs.
+- Retain verified group-only collection and explicit shortage recognition.
+
+See [Pilot operations](docs/PILOT_OPERATIONS.md) for recovery procedures and limits.
+
+## v1.0.6 - Staffing exception reconciliation and shortage recognition
 
 - Recognise explicit numerical staffing-shortage totals, including explicit zero, without inferring no-shows.
 - Separate attendance and standalone shortage submissions; select one source per type.
@@ -70,7 +80,7 @@ Retained from previous releases:
 
 ## Release at a glance
 
-| Dimension | v1.0.6 scope |
+| Dimension | v1.0.7 scope |
 | --- | --- |
 | Workspace modules | 11 exposed application modules |
 | Staffing categories | T002/T003, PWT, SPL and PL |
@@ -142,7 +152,7 @@ flowchart TD
     J --> C
 ```
 
-The diagram represents the v1.0.6 local deployment design, not a live cloud topology. The optional collector runs separately from the core server. The web application and desktop launcher maintain separate account systems. PostgreSQL configuration support exists in the codebase, but remote database connectivity and migration have not been verified for this release.
+The diagram represents the v1.0.7 local deployment design, not a live cloud topology. The optional collector runs separately from the core server. The web application and desktop launcher maintain separate account systems. PostgreSQL configuration support exists in the codebase, but remote database connectivity and migration have not been verified for this release.
 
 ## Technology stack
 
@@ -172,8 +182,8 @@ See [`requirements.txt`](requirements.txt), [`requirements-collector.txt`](requi
 
 ### Windows installation
 
-1. Open the repository's **Releases** section and locate `v1.0.6`.
-2. Download `RailOps_Intelligence_v1.0.6_Setup_Windows.cmd`.
+1. Open the repository's **Releases** section and locate `v1.0.7`.
+2. Download `RailOps_Intelligence_v1.0.7_Setup_Windows.cmd`.
 3. Install Python from python.org with Tcl/Tk, pip and the Python launcher. Microsoft Store Python is not supported by this installer.
 4. Run the downloaded setup file from a trusted location. The bootstrap verifies the payload, creates a private Python environment and installs core dependencies.
 5. Complete the first-run configuration below.
@@ -183,13 +193,13 @@ If setup fails, read the displayed error and the private `installation.log`. To 
 Default application directory:
 
 ```text
-%LOCALAPPDATA%\RailOps Intelligence\v1.0.6
+%LOCALAPPDATA%\RailOps Intelligence\v1.0.7
 ```
 
 ### macOS installation
 
-1. Open the repository's **Releases** section and locate `v1.0.6`.
-2. Download `RailOps_Intelligence_v1.0.6_Setup_macOS.zip` and extract it using Finder's Archive Utility.
+1. Open the repository's **Releases** section and locate `v1.0.7`.
+2. Download `RailOps_Intelligence_v1.0.7_Setup_macOS.zip` and extract it using Finder's Archive Utility.
 3. Install Python 3.12 for macOS from python.org, including Tk support. The bundle also accepts compatible 3.11 and 3.13 installations.
 4. Open `RailOps Intelligence.app` from the extracted folder. The application creates its own runtime and Python environment; internet access is required on first launch.
 5. Complete the first-run configuration below.
@@ -209,7 +219,7 @@ For diagnostics, the same launcher can be run from the terminal:
 Default application directory:
 
 ```text
-~/Library/Application Support/RailOps Intelligence/v1.0.6
+~/Library/Application Support/RailOps Intelligence/v1.0.7
 ```
 
 ### First-run configuration (both platforms)
@@ -221,7 +231,7 @@ Default application directory:
 5. Sign in using the web administrator credentials. Configure groups and staffing plans in Settings, then create any required web users in Access Centre.
 6. Enter or import authorised data. Install the optional collector only if needed.
 
-The v1.0.6 preview installer uses a separate version-specific workspace, including separate macOS pairing credentials, from v1.0.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4, v1.0.5 and earlier branded installations. Do not assume that existing data or credentials are migrated automatically. Back up existing workspaces before any migration. Do not run multiple local servers on port 8011 simultaneously.
+The v1.0.7 preview installer uses a separate version-specific workspace, including separate macOS pairing credentials, from v1.0.0, v1.0.1, v1.0.2, v1.0.3, v1.0.4, v1.0.5 and earlier branded installations. Do not assume that existing data or credentials are migrated automatically. Back up existing workspaces before any migration. Do not run multiple local servers on port 8011 simultaneously.
 
 ## Data collection and configuration
 
@@ -233,7 +243,7 @@ Configure operational group labels and effective dates before importing attendan
 
 Install the collector through **Install / repair optional collector** in the administrator launcher. This installs the optional Python dependencies and Chromium. Use the database / WhatsApp control centre and WhatsApp Monitor to configure and pair an authorised collector with the local backend. Keep pairing keys and browser profiles private.
 
-This release uses browser-based collection, not the official WhatsApp Business Cloud API. Browser changes, authentication expiry and chat layout differences may interrupt collection. The v1.0.6 collector accepts an identifiable active Groups filter or explicit group-row identity, plus exact configured title and matching header. Unsupported layouts may still prevent collection. Duplicate configured titles and multiple eligible visible matches are rejected; uniqueness across a virtualised list is not guaranteed. Live compatibility is not verified. Dashboard preferences are stored in local browser storage, not synced across devices. Manual/CSV input remains available. Use only authorised accounts, groups and collection methods that comply with applicable platform terms and data protection requirements.
+This release uses browser-based collection, not the official WhatsApp Business Cloud API. Browser changes, authentication expiry and chat layout differences may interrupt collection. The v1.0.7 collector accepts an identifiable active Groups filter or explicit group-row identity, plus exact configured title and matching header. Unsupported layouts may still prevent collection. Duplicate configured titles and multiple eligible visible matches are rejected; uniqueness across a virtualised list is not guaranteed. Live compatibility is not verified. Dashboard preferences are stored in local browser storage, not synced across devices. Manual/CSV input remains available. Use only authorised accounts, groups and collection methods that comply with applicable platform terms and data protection requirements.
 
 ## Security and data governance
 
@@ -293,7 +303,7 @@ Invoke-RestMethod http://127.0.0.1:8011/api/health
 curl -f http://127.0.0.1:8011/api/health
 ```
 
-The response should identify RailOps Intelligence, build `railops-1.0.6` and status `ok`. The development API documentation is available at `http://127.0.0.1:8011/api/docs` when the server is running in development mode.
+The response should identify RailOps Intelligence, build `railops-1.0.7` and status `ok`. The development API documentation is available at `http://127.0.0.1:8011/api/docs` when the server is running in development mode.
 
 Use a separate empty test workspace to check administrator login, group creation, a synthetic attendance report, a staffing plan, competing report selection, report generation and logout. Verify missing metrics remain unknown, explicit zero values remain zero and role shortages reconcile correctly. Do not use live operational records for public demonstrations.
 
@@ -317,9 +327,9 @@ This snapshot does not include a standalone regression test suite or benchmark r
 
 ## Development history and roadmap
 
-The local application builds on an earlier operational analytics foundation. This repository consolidates archived releases into a dedicated version-controlled distribution. v1.0.6 is a retrospectively prepared neutral-branded snapshot; packaging and publication dates may differ from the original development dates. Keep original records of development and disclose subsequent packaging changes when citing historical work.
+The local application builds on an earlier operational analytics foundation. This repository consolidates archived releases into a dedicated version-controlled distribution. v1.0.7 is a retrospectively prepared neutral-branded snapshot; packaging and publication dates may differ from the original development dates. Keep original records of development and disclose subsequent packaging changes when citing historical work.
 
-| Milestone | Development direction | Status in v1.0.6 |
+| Milestone | Development direction | Status in v1.0.7 |
 | --- | --- | --- |
 | Local application foundation | Launcher, web interface, analytics, access controls | Included |
 | Startup and collector improvements | Coordinated lifecycle; expanded group lookup and diagnostics | Included in part |
@@ -328,7 +338,7 @@ The local application builds on an earlier operational analytics foundation. Thi
 | Reliability and recovery | Backup, recovery and operational hardening | Subsequent development |
 | Cloud architecture | Hosted deployment, managed database and API integration | Outside this release |
 
-See [CHANGELOG.md](CHANGELOG.md) for release-specific history. Roadmap items are not claims of completion in v1.0.6.
+See [CHANGELOG.md](CHANGELOG.md) for release-specific history. Roadmap items are not claims of completion in v1.0.7.
 
 ## Responsible use and limitations
 
@@ -342,7 +352,7 @@ This is a development preview for a local single-organisation workspace. It has 
 
 Please use [CITATION.cff](CITATION.cff) to cite this software. Suggested citation:
 
-> De Silva, S. (2026). RailOps Intelligence (Version 1.0.6) [Computer software].
+> De Silva, S. (2026). RailOps Intelligence (Version 1.0.7) [Computer software].
 
 Developer attribution: Samudra De Silva. AI assistance was used in software development and documentation. Attribution is not a statement of sole copyright ownership or independent external validation.
 

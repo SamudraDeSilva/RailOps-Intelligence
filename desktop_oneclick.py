@@ -16,7 +16,7 @@ def environment():
     env=os.environ.copy()
     for key in ('DATABASE_URL','OI_DATABASE_MODE','OI_DATA_DIR','OI_REPORT_DIR','OI_EMPLOYEE_FILE_DIR','OI_CERTIFICATE_DIR','PYTHONPATH','OI_BRIDGE_TOKEN'):
         env.pop(key,None)
-    env.update(OI_AI_PROVIDER='disabled',OI_DESKTOP_SAVED_DATABASE='1', APP_ENV='development', ALLOWED_HOSTS='127.0.0.1,localhost',PYTHONUNBUFFERED='1')
+    env.update(OI_AI_PROVIDER='disabled',OI_DESKTOP_SAVED_DATABASE='1', APP_ENV='pilot', ALLOWED_HOSTS='127.0.0.1,localhost',PYTHONUNBUFFERED='1')
     return env
 
 def port_busy():
@@ -27,9 +27,9 @@ class Desktop:
     def __init__(self,root):
         self.root=root;self.server=None;self.collector=None;self.stop_path=None;self.collector_note="";self.admin=None;self.events=queue.Queue();self.starting=False;self.closed=False;self.role=None;self.failures=0;self.ready=False;self.setup_ok=False;self.installing=False
         self.accounts=LauncherAccounts(STORE/'launcher-accounts.json')
-        brand_window(root);root.title('RailOps Intelligence | One Click');root.geometry('600x620');root.resizable(False,False)
+        brand_window(root);root.title('RailOps Intelligence | One Click');root.geometry('600x660');root.resizable(False,False)
         self.frame=ttk.Frame(root,padding=25);self.frame.pack(fill='both',expand=True)
-        self.status=tk.StringVar(value='Not started');self.status_label=None
+        self.status=tk.StringVar(value='Not started');self.status_label=None;self.recoveries=0;self.recovery_after=None
         root.protocol('WM_DELETE_WINDOW',self.close);root.after(100,self.pump);root.after(200,self.setup)
     def _header(self,caption):
         for w in self.frame.winfo_children():w.destroy()
@@ -53,7 +53,7 @@ class Desktop:
             self.login_screen()
         except Exception as e:messagebox.showerror('Launcher setup stopped',str(e),parent=self.root);self.close()
     def login_screen(self):
-        self.role=None;self._header('Desktop launcher sign-in • v1.0.6 Desktop Edition')
+        self.role=None;self._header('Desktop launcher sign-in • v1.0.7 Production Pilot')
         ttk.Label(self.frame,text='Launcher account (separate from your web login)').pack(anchor='w')
         name=tk.StringVar(value='user');ttk.Combobox(self.frame,state='readonly',textvariable=name,values=self.accounts.names()).pack(fill='x',pady=(2,12))
         ttk.Label(self.frame,text='Launcher password').pack(anchor='w');pw=ttk.Entry(self.frame,show='*');pw.pack(fill='x',pady=(2,12));pw.focus_set()
@@ -92,7 +92,7 @@ class Desktop:
         for key,fn in actions.items():
             if self.allowed(key):ttk.Button(self.frame,text=CONTROLS[key],command=fn).pack(fill='x',pady=2)
         if self.role=='admin':
-            for label,fn in [('Manage launcher accounts & permissions',self.permissions),('Database / WhatsApp control centre',self.admin_tools),('Install / repair optional collector',self.install_collector)]:
+            for label,fn in [('Manage launcher accounts & permissions',self.permissions),('Database / WhatsApp control centre',self.admin_tools),('Install / repair optional collector',self.install_collector),('Restore database / rollback release',self.maintenance)]:
                 ttk.Button(self.frame,text=label,command=fn).pack(fill='x',pady=2)
             if not self.setup_ok:ttk.Button(self.frame,text='Set up workspace',command=self.retry_setup).pack(fill='x',pady=2)
         ttk.Button(self.frame,text='Sign out of launcher',command=self.logout).pack(fill='x',pady=(8,2))
@@ -138,17 +138,19 @@ class Desktop:
         ttk.Button(f,text='Add launcher user',command=add).pack(fill='x',pady=4)
         ttk.Button(f,text='Reset selected launcher password',command=reset).pack(fill='x',pady=4)
         ttk.Button(f,text='Close',command=win.destroy).pack(fill='x',pady=4)
-    def start_server(self):
+    def start_server(self, recovery=False):
         if not self.allowed('start') or self.starting or self.installing or self.closed:return
         if not (STORE/'rail-workspace-ready').is_file():messagebox.showwarning('Workspace not ready','Ask the launcher administrator to complete workspace setup.',parent=self.root);return
         if self.server and self.server.poll() is None:return
         if self.admin and self.admin.poll() is None:return
         if port_busy():messagebox.showwarning('Port occupied','Stop the previous application before starting this workspace.',parent=self.root);return
+        self.cancel_recovery()
+        if not recovery:self.recoveries=0
         self.starting=True;self.ready=False;self.status.set('Starting application and checking database…')
         def work():
             try:
-                with open(STORE/'server.log','w',encoding='utf-8') as log:
-                    self.server=subprocess.Popen([python_console(),'-m','uvicorn','backend.main:app','--host','127.0.0.1','--port','8011'],cwd=ROOT,env=environment(),stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
+                with open(STORE/'server.log','a',encoding='utf-8') as log:
+                    self.server=subprocess.Popen([python_console(),'-m','uvicorn','backend.main:app','--host','127.0.0.1','--port','8011','--no-access-log'],cwd=ROOT,env=environment(),stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
                     deadline=time.monotonic()+180
                     while time.monotonic()<deadline:
                         if self.closed:return
@@ -174,8 +176,8 @@ class Desktop:
             if probe.returncode:return 'Web ready | Collector dependencies missing; ask administrator.'
             self.stop_path=STORE/('stop-collector-'+uuid.uuid4().hex+'.flag')
             env=collector_environment(environment(),STORE,token,date_order,browser_mode,self.stop_path)
-            with open(STORE/'collector.log','w',encoding='utf-8') as log:
-                self.collector=subprocess.Popen([python_console(),'-m','collector.agent'],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
+            with open(STORE/'collector.log','a',encoding='utf-8') as log:
+                self.collector=subprocess.Popen([python_console(),'-m','collector_supervisor'],cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
             return 'Web ready | Collector starting' if commands['running'] else 'Web ready | Collector waiting for web administrator to enable monitoring.'
         except Exception:
             return 'Web ready | Collector unavailable; ask administrator to check pairing and setup.'
@@ -200,9 +202,52 @@ class Desktop:
             try:p.wait(timeout=8)
             except subprocess.TimeoutExpired:p.kill();p.wait(timeout=5)
         self.server=None;self.ready=False
+    def cancel_recovery(self):
+        if self.recovery_after is not None:
+            self.root.after_cancel(self.recovery_after);self.recovery_after=None
+    def recover_server(self):
+        self.recovery_after=None
+        if self.closed or self.starting or not self.allowed('start') or self.admin:return
+        self.start_server(recovery=True)
+    def maintenance(self):
+        if self.role!='admin' or self.starting or self.installing or self.admin:return
+        if self.server or self.collector or port_busy():messagebox.showwarning('Offline maintenance','Stop all web and collector processes first.',parent=self.root);return
+        self.cancel_recovery()
+        win=tk.Toplevel(self.root);win.title('Offline maintenance');win.transient(self.root);win.grab_set()
+        f=ttk.Frame(win,padding=20);f.pack(fill='both',expand=True)
+        ttk.Label(f,text='Restore and rollback require an offline workspace.',wraplength=480).pack(anchor='w',pady=5)
+        def restore_db():
+            if port_busy() or self.server or self.collector:return
+            from dotenv import dotenv_values
+            cfg=dotenv_values(ROOT/'.env',interpolate=False)
+            if cfg.get('OI_DATABASE_MODE')=='postgresql' or cfg.get('DATABASE_URL') and cfg.get('OI_DATABASE_MODE')!='sqlite':
+                messagebox.showwarning('Cloud database','Use the database provider restore procedure; no local restore is performed.',parent=win);return
+            from pilot_storage import restore,logger
+            if cfg.get('OI_DATA_DIR') and Path(cfg['OI_DATA_DIR']).resolve()!=(ROOT/'data').resolve():
+                messagebox.showwarning('Custom database path','Use the approved offline recovery procedure for custom data locations.',parent=win);return
+            destination=ROOT/'data'/'web_pilot.db'
+            source=filedialog.askopenfilename(parent=win,title='Select verified RailOps SQLite backup',initialdir=str(ROOT/'data'/'backups'),filetypes=[('SQLite database','*.db')])
+            if not source:return
+            if not messagebox.askyesno('Restore database','This replaces current database records with the selected snapshot, including accounts and historical data. Newer records will be absent. A safety backup is created, sessions and pairing are revoked, and reports require regeneration. All processes must be stopped. Continue?',parent=win):return
+            if simpledialog.askstring('Confirm restoration','Type RESTORE to continue:',parent=win)!='RESTORE':return
+            try:
+                safety=restore(source,destination,ROOT/'data'/'backups');logger(ROOT/'data'/'logs'/'launcher').info('offline_restore_completed safety=%s',safety.name)
+                messagebox.showinfo('Restore completed','Safety backup: '+safety.name+'\nSign in using the snapshot administrator credentials; configure a new pairing key.',parent=win)
+            except Exception as exc:
+                logger(ROOT/'data'/'logs'/'launcher').error('offline_restore_failed type=%s',type(exc).__name__);messagebox.showerror('Restore stopped',str(exc),parent=win)
+        def rollback_code():
+            if port_busy() or self.server or self.collector:return
+            if not messagebox.askyesno('Rollback code','Restore the pre-upgrade application code only? Your database and configuration will not be reverted. Close this launcher and use the earlier One Click package afterwards.',parent=win):return
+            from release_rollback import rollback
+            try:
+                prior=rollback(ROOT,STORE);messagebox.showinfo('Rollback completed','Previous code restored. Close this version and open the earlier One Click package.',parent=win);win.destroy();self.closed=True;self.root.destroy()
+            except Exception as exc:messagebox.showerror('Rollback stopped',str(exc),parent=win)
+        ttk.Button(f,text='Restore SQLite snapshot',command=restore_db).pack(fill='x',pady=4)
+        ttk.Button(f,text='Rollback previous application code',command=rollback_code).pack(fill='x',pady=4)
+        ttk.Button(f,text='Close',command=win.destroy).pack(fill='x',pady=4)
     def stop_requested(self):
         if not self.allowed('stop') or self.starting:return
-        self.stop_server();self.status.set('Stopped')
+        self.cancel_recovery();self.stop_server();self.status.set('Stopped')
     def open_workspace(self):
         if not self.allowed('open'):return
         if self.ready and self.server and self.server.poll() is None:webbrowser.open(URL)
@@ -219,7 +264,7 @@ class Desktop:
         if self.role!='admin' or self.starting or self.installing or (self.admin and self.admin.poll() is None):return
         if not self.setup_ok:messagebox.showwarning('Workspace setup','Complete workspace setup first.',parent=self.root);return
         if not messagebox.askokcancel('Administrator tools','This stops the workspace and opens the administrator Control Centre. Close it when finished.',parent=self.root):return
-        self.stop_server();self.status.set('Administrator Control Centre is open.')
+        self.cancel_recovery();self.stop_server();self.status.set('Administrator Control Centre is open.')
         script='launcher.pyw' if os.name=='nt' else 'macos_launcher.py'
         self.admin=subprocess.Popen([python_gui(),str(ROOT/script)],cwd=ROOT,env=environment(),creationflags=NO_WINDOW);self.root.after(500,self.wait_admin)
     def install_collector(self):
@@ -243,7 +288,14 @@ class Desktop:
                 elif kind=='collector':self.installing=False;self.status.set(msg)
         except queue.Empty:pass
         if not self.starting and self.ready and self.server and self.server.poll() is not None:
-            self.stop_server();self.status.set('Web server stopped unexpectedly.')
+            self.stop_server()
+            from pilot_storage import logger
+            logger(ROOT/'data'/'logs'/'launcher').warning('web_process_exited')
+            if self.allowed('start') and self.recoveries<3 and not self.closed:
+                delay=(5,15,45)[self.recoveries];self.recoveries+=1
+                self.status.set('Web server stopped unexpectedly; controlled restart scheduled.')
+                self.recovery_after=self.root.after(delay*1000,self.recover_server)
+            else:self.status.set('Web server stopped unexpectedly; contact administrator.')
         if not self.starting and self.collector and self.collector.poll() is not None:
             self.stop_collector();self.status.set('Web ready | Collector stopped; restart or ask administrator.')
         if not self.closed:self.root.after(100,self.pump)
@@ -255,7 +307,7 @@ class Desktop:
         self.login_screen()
     def close(self):
         if self.starting or self.installing or (self.admin and self.admin.poll() is None):messagebox.showwarning('Busy','Finish the current operation first.',parent=self.root);return
-        self.closed=True;self.stop_server();self.root.destroy()
+        self.cancel_recovery();self.closed=True;self.stop_server();self.root.destroy()
 
 if __name__=='__main__':
     os.umask(0o077);root=tk.Tk();Desktop(root);root.mainloop()

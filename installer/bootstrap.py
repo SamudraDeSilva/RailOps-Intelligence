@@ -9,7 +9,7 @@ if sys.platform=='darwin': STORE=Path.home()/'Library'/'Application Support'/'Ra
 elif os.name=='nt': STORE=Path(os.environ['LOCALAPPDATA'])/'RailOps Intelligence'
 else: STORE=Path.home()/'.local/share/RailOps Intelligence'
 BASE_STORE=STORE
-STORE=BASE_STORE/'v1.0.6'
+STORE=BASE_STORE/'v1.0.7'
 RUNTIME=STORE/'runtime';VENV=STORE/('py'+str(sys.version_info.major)+str(sys.version_info.minor)+'-'+platform.machine().lower())
 PYTHON=VENV/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
 
@@ -29,7 +29,7 @@ PREVIOUS_PAYLOAD=None
 def install_payload(payload, checksum, status):
     stamp=RUNTIME/'.payload-version'
     existing=stamp.read_text().strip() if stamp.is_file() else None
-    if RUNTIME.exists() and existing != checksum:
+    if RUNTIME.exists() and (not existing or len(existing)!=64):
         raise RuntimeError('Unrecognised desktop installation. Existing data has not been overwritten.')
     if existing==checksum:return
     status('Preparing application files…')
@@ -47,6 +47,7 @@ def install_payload(payload, checksum, status):
         # Never replace live data, .env or launcher credentials.
         backup=Path(tempfile.mkdtemp(dir=STORE,prefix='code-backup-'))
         done=[]
+        records=[]
         try:
             paths=sorted((p for p in stage.rglob('*') if p.is_file() and p.name!='.payload-version'))+[stage/'.payload-version']
             for src in paths:
@@ -56,7 +57,12 @@ def install_payload(payload, checksum, status):
                 if existed:
                     old=backup/rel;old.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(dst,old)
                 dst.parent.mkdir(parents=True,exist_ok=True)
+                before=hashlib.sha256(dst.read_bytes()).hexdigest() if existed else None
+                after=hashlib.sha256(src.read_bytes()).hexdigest()
                 os.replace(src,dst);done.append((rel,existed))
+                records.append({'path':rel.as_posix(),'before':before,'after':after})
+            import json
+            (backup/'rollback-manifest.json').write_text(json.dumps({'from':existing,'to':checksum,'files':records}))
         except Exception:
             for rel,existed in reversed(done):
                 dst=RUNTIME/rel
@@ -111,7 +117,7 @@ def main():
     root=tk.Tk();root.title('RailOps Intelligence');root.geometry('540x205');root.resizable(False,False)
     f=ttk.Frame(root,padding=24);f.pack(fill='both',expand=True)
     ttk.Label(f,text='RailOps Intelligence',font=('Helvetica',23,'bold')).pack(anchor='w')
-    ttk.Label(f,text='One Click Desktop Edition • v1.0.6 Rail Edition').pack(anchor='w')
+    ttk.Label(f,text='One Click Desktop Edition • v1.0.7 Production Pilot').pack(anchor='w')
     text=tk.StringVar(value='Checking installation…');ttk.Label(f,textvariable=text,wraplength=490).pack(anchor='w',pady=18)
     bar=ttk.Progressbar(f,mode='indeterminate');bar.pack(fill='x');bar.start(15)
     q=queue.Queue();lock=None

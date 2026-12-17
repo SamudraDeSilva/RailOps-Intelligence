@@ -34,9 +34,13 @@ if APP_ENV=='production' and ('*' in os.environ.get('ALLOWED_HOSTS','*').split('
 @asynccontextmanager
 async def lifespan(application):
     init_db()
-    yield
+    from .pilot import backup_loop
+    stop=asyncio.Event(); task=asyncio.create_task(backup_loop(stop))
+    try:yield
+    finally:
+        stop.set();await task
 
-app=FastAPI(title='RailOps Intelligence',version=CURRENT_RELEASE.split('-')[0],docs_url='/api/docs' if APP_ENV!='production' else None,redoc_url=None,lifespan=lifespan)
+app=FastAPI(title='RailOps Intelligence',version='1.0.7',docs_url='/api/docs' if APP_ENV=='development' else None,redoc_url=None,lifespan=lifespan)
 @app.middleware('http')
 async def response_timing(request,call_next):
     if not request.url.path.startswith('/api/'):
@@ -48,6 +52,23 @@ async def response_timing(request,call_next):
         return response
     finally:
         request_query_metrics.reset(token)
+
+from .pilot import router as pilot_router, log as pilot_log
+app.include_router(pilot_router)
+@app.middleware('http')
+async def pilot_diagnostics(request,call_next):
+    try:
+        response=await call_next(request)
+    except Exception as exc:
+        route=getattr(request.scope.get('route'),'path','unmatched')
+        pilot_log.error('request_failed method=%s route=%s type=%s',request.method,route,type(exc).__name__)
+        raise
+    if response.status_code>=500:
+        pilot_log.error('request_error method=%s route=%s status=%s',request.method,getattr(request.scope.get('route'),'path','unmatched'),response.status_code)
+    response.headers.setdefault('X-Content-Type-Options','nosniff')
+    response.headers.setdefault('Referrer-Policy','no-referrer')
+    if request.url.path.startswith('/api/') or request.url.path=='/':response.headers.setdefault('Cache-Control','no-store')
+    return response
 
 from .construction import router as construction_router
 app.include_router(construction_router)
@@ -596,7 +617,7 @@ def update_alert(alert_id:int,body:AlertUpdate,user=Depends(require_permission('
 
 @app.get('/api/reports')
 def report_list(user=Depends(require_permission('view_reports')),db:Session=Depends(db_session)):
-    return [{'id':r.id,'filename':r.filename,'format':r.format,'start':r.start.isoformat(),'end':r.end.isoformat(),'generated_at':r.generated_at.isoformat(),'invalidated':bool(r.invalidated_at)} for r in db.scalars(select(ReportArtifact).order_by(ReportArtifact.generated_at.desc()).limit(100)).all()]
+    return [{'id':r.id,'filename':r.filename,'format':r.format,'start':r.start.isoformat(),'end':r.end.isoformat(),'group_id':r.group_id,'generated_at':r.generated_at.isoformat(),'invalidated':bool(r.invalidated_at)} for r in db.scalars(select(ReportArtifact).order_by(ReportArtifact.generated_at.desc(),ReportArtifact.id.desc()).limit(100)).all()]
 
 @app.post('/api/reports/generate')
 def generate_report(body:ReportRequest,user=Depends(require_permission('generate_reports')),db:Session=Depends(db_session)):
